@@ -1,4 +1,47 @@
-# DiceWork
+# VeryDice
+
+Ein Solo-Roguelike für das Handy: Du würfelst Kombinationen wie bei einem Pokerblatt, baust über einen Run deinen Würfelbeutel aus und legst Felder auf den Filz, auf die du zielst. Strategie entscheidet am meisten, Glück und Wurfgeschick würzen.
+
+Grundlage ist die Würfel-Engine [DiceWork](https://github.com/krix/DiceWork) (echte 3D-Physik mit Rapier, three.js). Ihre Beschreibung steht weiter unten.
+
+## Spielen
+
+```bash
+npm install
+npm run dev        # Entwicklungsserver, auch vom Handy im selben WLAN erreichbar
+npm run build      # dist/index.html – eine einzige Datei, offline spielbar
+npm run test:game  # Tests der Spiellogik + Bot, der 2.000 Runs spielt
+```
+
+## Regeln in Kürze
+
+- **Runde:** 4 Würfe und 3 Nachwürfe für die ganze Runde. Erreiche die Punkteschwelle.
+- **Werfen:** Wischen (Richtung und Tempo zählen) oder „Werfen“ tippen.
+- **Nachwerfen:** Würfel antippen (auf dem Tisch oder unten in der Leiste) = behalten. Die anderen werden neu geworfen, behaltene bleiben fest liegen.
+- **Punkte:** (Grundwert + Augensumme + Boni) × (Multiplikator + Boni). Schiefe Würfel (★) sind Joker.
+- **Run:** 8 Tische mit je kleiner Runde, großer Runde und Boss-Runde. Zwischen den Runden: Laden mit Glücksbringern, Würfeln, Runen und Feldern.
+
+Das vollständige Regelwerk liegt als Dokument im Projekt.
+
+## Aufbau des Spiels
+
+```
+src/verydice/
+  combos.js     Kombinationen erkennen, Joker auflösen
+  scoring.js    Wertung mit Feldern, Runen und Glücksbringern (Schritt-für-Schritt-Liste)
+  content.js    Glücksbringer, Felder, Bosse, Preise, Punkteschwellen – hier wird balanciert
+  run.js        Ablauf eines Runs: Runden, Münzen, Laden
+  tableView.js  Felder und Behalten-Ringe auf dem Filz (three.js)
+  main.js       Spielsteuerung und Oberfläche
+  ui/game.css
+tests/verydice.mjs
+```
+
+Änderungen an der Engine gegenüber DiceWork: `DiceRoller.throwList()` und `DiceRoller.rethrow()` (behaltene Würfel bleiben eingefroren liegen), `PhysicsWorld.setFrozen()` und `PhysicsWorld.setTilt()`. Die alte Demo-Oberfläche (`src/main.js`) ist noch enthalten, wird aber nicht mehr geladen.
+
+---
+
+# Engine: DiceWork
 
 A 3D simulation of real tabletop dice (D4, D6, D8, D10, D%, D12, D20) with physically accurate rolling. Runs in the browser on phones and desktops and is meant as the foundation for your own game.
 

@@ -123,6 +123,22 @@ export class PhysicsWorld {
     d.body.wakeUp();
   }
 
+  /**
+   * Freezes a die in place (fixed body) or releases it again. Used for dice the player
+   * keeps while the others are re-thrown – they must not be knocked over.
+   */
+  setFrozen(id, frozen) {
+    const d = this.dice.get(id);
+    if (!d) return;
+    d.body.setBodyType(frozen ? RAPIER.RigidBodyType.Fixed : RAPIER.RigidBodyType.Dynamic, true);
+    d.frozen = frozen;
+  }
+
+  /** Tilts gravity sideways (in cm/s²), e.g. for a slanted table. */
+  setTilt(x = 0, z = 0) {
+    this.world.gravity = { x, y: -981, z };
+  }
+
   removeDie(id) {
     const d = this.dice.get(id);
     if (!d) return;
