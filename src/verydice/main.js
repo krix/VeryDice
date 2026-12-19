@@ -448,6 +448,11 @@ const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0
 function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 function localStorageSet(k, v) { try { localStorage.setItem(k, String(v)); } catch { /* ignore */ } }
 
+// Service Worker für Offline-Betrieb und Installation als App (nur über https oder localhost).
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker:', e)));
+}
+
 start().catch((err) => {
   console.error(err);
   document.getElementById('loading').innerHTML = `<p>Start fehlgeschlagen: ${esc(err.message)}</p>`;
