@@ -1,0 +1,28 @@
+{
+  "name": "dicework",
+  "version": "1.0.0",
+  "description": "3D dice simulator with physically accurate rolling – three.js + Rapier",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "test:fairness": "node tests/fairness.mjs",
+    "test:energy": "node tests/energy-audit.mjs",
+    "test": "node tests/energy-audit.mjs && node tests/fairness.mjs"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/eb-garamond": "^5.3.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/krix/DiceWork.git"
+  }
+}

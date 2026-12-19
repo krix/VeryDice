@@ -1,0 +1,106 @@
+# DiceWork
+
+A 3D simulation of real tabletop dice (D4, D6, D8, D10, D%, D12, D20) with physically accurate rolling. Runs in the browser on phones and desktops and is meant as the foundation for your own game.
+
+- **Graphics:** [three.js](https://threejs.org) with PBR materials, crystal with refraction, dispersion and visible back facets, environment reflections, soft shadows and engraved numbers. The numbers are stored as a distance field and stay sharp at every zoom level. When nothing moves, the scene is rendered at full pixel density (up to 3×).
+- **Physics:** [Rapier](https://rapier.rs) (Rust → WebAssembly), fixed time step at 960 Hz – verified to conserve energy
+- **Sound:** synthesized impact sounds (Web Audio), depending on material and impact strength
+- **No asset files:** textures, numbers and sounds are generated at runtime
+
+## Quick start
+
+```bash
+npm install
+npm run dev            # development server (also reachable from your phone on the same Wi-Fi)
+npm run build          # dist/index.html – one self-contained file, playable offline
+npm run test:fairness  # fairness test: thousands of throws without graphics + chi² test
+                       # (gem cut: npm run test:fairness -- --cut gem)
+npm run test:energy    # energy audit: finds unphysical "jumps"
+npm test               # both
+```
+
+## Controls
+
+| Action | Effect |
+|---|---|
+| Tap a die button | Add a die – it drops straight into the tray (max. 14) |
+| "−" on a button (or long-press the button) | Remove a die of that kind |
+| Tap a die on the table | Remove exactly that die, with "Undo" |
+| "Roll" or tap a free spot | Default throw |
+| Swipe across the table | Throw in the swipe direction, speed = swipe speed |
+| Magnifier, top right | Auto zoom on/off: after a throw the camera moves in on the dice |
+| Palette, top right | Dice design (Ivory, Obsidian, Ruby Crystal, Sapphire Glass, Jade, Brass, Mixed Colors) |
+
+## What "physically accurate" means here
+
+- **Real dimensions:** all units are cm, g and s. A D6 has 16 mm edges and is made of resin (1.2 g/cm³). Gravity is 981 cm/s².
+- **Real shape:** the collision shape is the exact Minkowski sum of a polyhedron and a sphere (`roundConvexHull`), so the edges really are rounded. The visible geometry is built from the same formula (`render/dieGeometry.js`): what you see is exactly what collides.
+- **Real materials:** friction and restitution differ between die and die, die and felt, and die and the wooden wall (`physics/PhysicsWorld.js → MATERIALS`).
+- **Energy conservation verified:** a passive system must never gain energy. `tests/energy-audit.mjs` measures the total mechanical energy (potential, kinetic and rotational) after every physics step. At 240 Hz this showed "jumps" of up to 3.4 cm in 34 of 40 throws: a fast die sank too deep into the floor or a neighbour within one step and was then catapulted out. At 960 Hz this no longer happens (max. 0.4 mm). The bounce height matches theory (e²·h) well. Cost: less than 1 ms of computing time per frame with 6 dice.
+- **Overlap-free release:** start positions are spaced according to the largest die, so dice never start inside each other.
+- **No faked results:** the result comes from the simulation only. The top face is read only once a die has come to rest.
+- **Cocked dice:** if a die leans against the wall or another die, it stays the way the physics left it. The top face counts and the result is marked as `cocked` (shown in the UI with a dashed border and "∠"). A game could e.g. have such dice re-rolled. Optionally, `new DiceRoller({ …, cocked: 'nudge' })` taps them gently. This is deliberately not the default, because in dense piles it can trigger chain reactions.
+- **Fairness proven:** `npm run test:fairness` rolls each type about 1200 times and checks the uniform distribution with a chi² test (p = 0.01). All dice pass.
+- **Gem cut:** the "Ruby Crystal" design has a gem cut with heavily ground edges and corners made of flat facets. The physics uses the same, rounder shape – so these dice roll a little longer, just like real crystal dice. This cut passes the fairness test too.
+- **Numbering as on commercial dice:** opposite faces always add up to the same sum (D6: 7, D8: 9, D10: 9, D12: 13, D20: 21). On the D10, the even numbers sit around one pole and the odd ones around the other.
+
+## Project structure
+
+```
+src/
+  core/            pure logic, no graphics – also runs in Node / on a server
+    vec.js           vector/quaternion helpers
+    polyhedra.js     vertices + automatic face finder for convex bodies
+    dice-types.js    dice definitions, numbering, cuts, reading the result (readTop)
+    notation.js      "2d6+3", "d%", "3D8-1" → dice selection
+    rng.js           seedable randomness (replays, networking)
+  physics/
+    PhysicsWorld.js  Rapier world, dice tray, dice bodies, impact events
+  game/
+    DiceRoller.js    main API: roll() → Promise with the result, place/remove, events
+    SettleTracker.js rest detection + handling of cocked dice
+    throws.js        throw parameters (default throw, swipe gesture)
+  render/
+    Stage.js         renderer, camera (overview + close-up with smooth moves), lighting, tray
+    dieGeometry.js   rounded or faceted die geometry with UV atlas
+    faceAtlas.js     numbers/pips as a mask per die type
+    sdf.js           mask → distance field (sharp edges at any magnification)
+    themes.js        material themes + shaders for color, engraving, glass, crystal sparkle – add your own themes here
+    fonts.js         embedded serif font (EB Garamond, SIL Open Font License)
+    textures.js      procedural felt and wood
+  audio/DiceAudio.js impact sounds
+  ui/hud.css         user interface
+  main.js            wiring of UI, input and main loop
+tests/fairness.mjs      statistical test
+tests/energy-audit.mjs  energy conservation / jump detection
+```
+
+## Using it as a game foundation
+
+```js
+// in the browser console or in your own code
+const { roller, roll } = dicework;
+const res = await roll('2d6 + d20 + 3');
+res.total;   // total including the modifier
+res.groups;  // [{ label: 'D6', value: 4 }, …] – D% + D10 are combined into a percentile roll
+res.cocked;  // number of cocked dice
+res.dice;    // raw data per die (face, reading quality `flatness`, `cocked` …)
+
+roller.place('d20');            // add a die (drops onto the table, counts once at rest)
+roller.remove(roller.dice[0]);  // remove a die – the result always reflects what is on the table
+
+roller.addEventListener('diesettled', (e) => console.log(e.detail)); // a single die came to rest
+roller.addEventListener('result', (e) => console.log(e.detail));     // all dice at rest
+```
+
+Ideas for extending it:
+
+- **Custom dice:** add the vertices of a convex body in `core/polyhedra.js` and register it in `dice-types.js`. Faces, normals, UVs and the collision shape are generated automatically.
+- **Loaded dice:** `body.setAdditionalMassProperties` in `PhysicsWorld.addDie` shifts the center of mass.
+- **Multiplayer/replays:** the seed (`?seed=42` in the URL) fixes the throw parameters. For bit-exact repeatability across devices, use the `@dimforge/rapier3d-deterministic-compat` package.
+- **Server-side rolls against cheating:** `core/` and `physics/` run without a browser. The server simulates and only sends the start parameters to the clients.
+- **Picking up and throwing dice:** select a die via a raycast on the meshes and attach it to the finger with a kinematic spring.
+
+## License
+
+MIT. three.js (MIT), Rapier (Apache-2.0) and EB Garamond (SIL Open Font License) are subject to their own licenses.
