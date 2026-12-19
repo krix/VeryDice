@@ -43,8 +43,22 @@ console.log('✓ Joker');
   assert.equal(ember.total, 45 * 5);
   const gold = scoreHand([d(4, 'd6', { zone: 1 }), d(4, 'd6', { zone: 1 }), d(4), d(1), d(2)], { ...run0(), zones: [null, 'gold', null] });
   assert.equal(gold.coins, 2);
-  const king = scoreHand([d(4), d(4), d(4, 'd8'), d(1), d(2, 'd20')], { ...run0(), charms: ['king'] });
-  assert.equal(king.mult, 3 * 1.5 * 1.5);
+  const ws = scoreHand([d(4, 'd6', { modded: true }), d(4), d(4, 'd6', { modded: true }), d(1), d(2)], { ...run0(), charms: ['workshop'] });
+  assert.equal(ws.mult, 3 * 1.5 * 1.5);
+  const forger = scoreHand([d(4, 'd6', { loadHit: true }), d(4), d(4), d(1), d(2)], { ...run0(), charms: ['forger'] });
+  assert.equal(forger.mult, 7);
+  // Mods
+  const x2 = scoreHand([d(4, 'd6', { sticker: 'x2' }), d(4), d(4), d(1), d(2)], run0());
+  assert.equal(x2.total, 45 * 6);
+  const star = scoreHand([d(4), d(4), d(4), d(4), d(1, 'd6', { sticker: 'star' })], run0());
+  assert.equal(star.combo.name, 'Fünfling');
+  const glass = scoreHand([d(4, 'd6', { material: 'glass' }), d(4), d(4), d(1, 'd6', { material: 'glass' }), d(2)], run0());
+  assert.equal(glass.mult, 9); // nur das Glas in der Kombination zählt
+  assert.deepEqual(glass.glassAtRisk, [0]);
+  const eng = scoreHand([d(4, 'd6', { engraved: true }), d(4), d(4), d(1, 'd6', { engraved: true }), d(2)], run0());
+  assert.equal(eng.base, 30 + 15 + 5);
+  const goldSt = scoreHand([d(4, "d6", { sticker: "gold" }), d(4), d(4), d(1), d(2)], run0());
+  assert.equal(goldSt.coins, 3);
 }
 console.log('✓ Wertung');
 
@@ -66,11 +80,46 @@ console.log('✓ Wertung');
 }
 console.log('✓ Ablauf');
 
+// ── Mods im Laden ─────────────────────────────────────────────
+{
+  const run = new Run(2);
+  run.coins = 100;
+  const die = run.bag[0];
+  const six = die.faces.indexOf(6);
+  const buy = (id, target) => run.buy({ kind: 'mod', id, price: 1 }, target);
+  assert.ok(buy('number', { uid: die.uid, face: die.faces.indexOf(1), value: 6 }));
+  assert.equal(die.faces.filter((v) => v === 6).length, 2);
+  assert.ok(buy('load', { uid: die.uid, face: six }));
+  assert.ok(buy('load', { uid: die.uid, face: six }));
+  assert.ok(!buy('load', { uid: die.uid, face: die.faces.indexOf(2) }), 'nur eine gezinkte Seite pro Würfel');
+  assert.ok(buy('load', { uid: die.uid, face: six }));
+  assert.ok(!buy('load', { uid: die.uid, face: six }), 'höchstens Stufe 3');
+  assert.ok(buy('lead', { uid: die.uid }));
+  assert.ok(!buy('glass', { uid: die.uid }), 'nur ein Material');
+  assert.ok(!buy('x2', { uid: die.uid }), 'Aufkleber braucht eine Seite');
+  assert.ok(buy('x2', { uid: die.uid, face: six }));
+  assert.equal(die.stickers[six], 'x2');
+  assert.equal(run.coins, 94); // 6 erfolgreiche Käufe à 1
+}
+console.log('✓ Mods');
+
 // ── Bot spielt komplette Runs ─────────────────────────────────
 function botRun(seed) {
   const run = new Run(seed);
   const rnd = run.rand;
-  const roll = (die) => ({ ...die, value: 1 + Math.floor(rnd() * die.sides), cocked: rnd() < 0.03, zone: rnd() < 0.25 ? Math.floor(rnd() * 3) : null });
+  // gemessene Trefferquote der gezinkten Seite je Stufe (siehe Regelwerk)
+  const LOAD_HIT = [1 / 6, 0.248, 0.333, 0.369];
+  const roll = (die) => {
+    let face;
+    if (die.load && rnd() < LOAD_HIT[die.load.level]) face = die.load.face;
+    else do { face = Math.floor(rnd() * die.sides); } while (die.load && face === die.load.face && rnd() < 0.999);
+    return {
+      ...die, uid: die.uid, value: die.faces[face], sticker: die.stickers[face] ?? null, index: face,
+      modded: !!(die.material || die.load || die.engraved || Object.keys(die.stickers).length),
+      loadHit: !!die.load && face === die.load.face,
+      cocked: rnd() < 0.03, zone: rnd() < 0.25 ? Math.floor(rnd() * 3) : null,
+    };
+  };
   for (;;) {
     if (run.phase === 'intro') run.startRound();
     if (run.phase === 'play') {
@@ -90,7 +139,20 @@ function botRun(seed) {
       run.openShop();
       // kauft Glücksbringer zuerst, dann Runen für Drilling/Vierling, dann Felder
       for (const o of [...run.shop.offers].sort((a, b) => (a.kind === 'charm' ? -1 : 0) - (b.kind === 'charm' ? -1 : 0))) {
-        if (o.kind === 'die' && o.id !== 'd6') continue;
+        if (o.kind === 'die') continue; // kein Verwässern des Beutels
+        if (o.kind === 'mod' && (process.env.NOMODS || (process.env.MODONLY && o.id !== process.env.MODONLY))) continue;
+        if (o.kind === 'mod') {
+          // einfache Mod-Strategie: alles auf die 6 ausrichten
+          const modCount = (d) => (d.material ? 1 : 0) + (d.load?.level ?? 0) + Object.keys(d.stickers).length + (d.engraved ? 1 : 0);
+          for (const die of [...run.bag].sort((a, b) => modCount(a) - modCount(b))) {
+            const six = die.faces.indexOf(6);
+            const low = die.faces.findIndex((v, f) => v < 4 && !die.stickers[f]);
+            const t = o.id === 'number' ? { uid: die.uid, face: low, value: 6 } : { uid: die.uid, face: six };
+            if (o.id === 'number' && low < 0) continue;
+            if (run.buy(o, t)) break;
+          }
+          continue;
+        }
         run.buy(o);
       }
       run.upgradeHand();

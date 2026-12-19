@@ -109,3 +109,14 @@
   .hint { display: none; }
   .charms { margin-top: 6px; }
 }
+
+/* Würfel-Mods */
+.die-chip .stk { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 3px; padding: 0 3px; border-radius: 5px; font-size: 10px; font-style: normal; color: #1a1208; vertical-align: 3px; }
+.die-chip[data-material="lead"] { background: rgba(140, 146, 158, .22); }
+.die-chip[data-material="rubber"] { background: rgba(199, 55, 47, .2); }
+.die-chip[data-material="glass"] { background: rgba(127, 211, 255, .18); }
+.offer[data-kind="mod"] { border-color: rgba(255, 138, 92, .4); }
+.owned.picker { margin-top: 8px; }
+.owned.picker button { min-width: 48px; min-height: 44px; font-size: 15px; }
+.owned.picker button:disabled { opacity: .35; }
+.panel .ghost.wide { width: 100%; margin-top: 16px; }

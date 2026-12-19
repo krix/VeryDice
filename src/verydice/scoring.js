@@ -1,8 +1,8 @@
 // Wertet einen Wurf: (Grundwert + Augensumme + Boni) × (Multiplikator + Boni).
 // Liefert neben dem Ergebnis eine Schritt-für-Schritt-Liste, damit die Oberfläche
 // jeden Bonus einzeln aufblitzen lassen kann.
-import { RUNE_BASE, RUNE_MULT, resolveJokers, detect } from './combos.js';
-import { CHARMS, ZONES } from './content.js';
+import { RUNE_BASE, RUNE_MULT, resolveJokers, detect, comboIndices } from './combos.js';
+import { CHARMS, ZONES, MODS } from './content.js';
 
 /**
  * @param {Array<{type:string, sides:number, value:number, cocked?:boolean, zone?:number|null, touching?:boolean}>} dice
@@ -10,7 +10,8 @@ import { CHARMS, ZONES } from './content.js';
  * @param {{zonesOff?:boolean}} [opts]
  */
 export function scoreHand(dice, run, { zonesOff = false } = {}) {
-  const values = resolveJokers(dice);
+  // Stern-Aufkleber oben = Joker wie ein schiefer Würfel
+  const values = resolveJokers(dice.map((d) => (d.sticker === 'star' ? { ...d, cocked: true } : d)));
   const scored = dice.map((d, i) => ({ ...d, value: values[i] }));
   const { combo } = detect(values);
   const level = run.runes?.[combo.id] ?? 0;
@@ -32,6 +33,16 @@ export function scoreHand(dice, run, { zonesOff = false } = {}) {
   const eyes = scored.reduce((a, d) => a + d.value, 0);
   s.addBase(eyes, 'Augen');
 
+  // Würfel-Mods: Gravur und Glas zählen nur, wenn der Würfel Teil der Kombination ist
+  const inCombo = comboIndices(values, combo.id);
+  const broken = [];
+  scored.forEach((d, i) => {
+    if (d.engraved && inCombo.has(i)) s.addBase(5, MODS.engrave.name);
+    if (d.material === 'glass' && inCombo.has(i)) { s.timesMult(3, MODS.glass.name); broken.push(i); }
+    if (d.sticker === 'x2') s.timesMult(2, MODS.x2.name);
+    if (d.sticker === 'gold') s.addCoins(3, MODS.gold.name);
+  });
+
   if (!zonesOff) {
     run.zones.forEach((z, slot) => {
       if (!z) return;
@@ -42,7 +53,7 @@ export function scoreHand(dice, run, { zonesOff = false } = {}) {
   for (const id of run.charms) CHARMS[id].onScore?.call(CHARMS[id], s);
 
   const total = Math.round(s.base * s.mult);
-  return { total, base: s.base, mult: s.mult, coins: s.coins, combo, level, values, steps };
+  return { total, base: s.base, mult: s.mult, coins: s.coins, combo, level, values, steps, inCombo, glassAtRisk: broken };
 }
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '').replace('.', ','));
