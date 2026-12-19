@@ -133,6 +133,45 @@ export class DiceRoller extends EventTarget {
   }
 
   /**
+   * Throws a list of dice types and returns the spawned dice in the same order
+   * (so a game can map each die on the table to its own data).
+   * @param {string[]} typeIds e.g. ['d6', 'd6', 'd20']
+   * @param {object} [opts] { gesture }
+   */
+  throwList(typeIds, { gesture } = {}) {
+    this.clear();
+    return this._throwTypes(typeIds.map((id) => DIE_TYPES[id]), gesture);
+  }
+
+  /**
+   * Re-throws some dice. All other dice stay frozen where they are and keep their result.
+   * @param {object[]} dice dice from this.dice
+   * @returns {object[]} the new dice, in the same order as `dice`
+   */
+  rethrow(dice, { gesture } = {}) {
+    const types = dice.map((d) => d.type);
+    for (const d of dice) {
+      this.physics.removeDie(d.id);
+      this.tracker.untrack(d.id);
+      this.stage.diceGroup.remove(d.mesh);
+      this.dice.splice(this.dice.indexOf(d), 1);
+    }
+    for (const d of this.dice) this.physics.setFrozen(d.id, true);
+    return this._throwTypes(types, gesture);
+  }
+
+  _throwTypes(types, gesture) {
+    if (!types.length) return [];
+    const throws = makeThrow(types.map((t) => t.size), this.physics.tray, this.rand, gesture);
+    const spawned = types.map((type, i) => this._spawn(type, throws[i]));
+    this.rolling = true;
+    this.thrown = true;
+    this.modifier = 0;
+    this.dispatchEvent(new CustomEvent('rollstart', { detail: { count: types.length } }));
+    return spawned;
+  }
+
+  /**
    * Puts a die on the table: it drops from a small height onto a free spot
    * (or onto the given spot, e.g. when undoing) and counts as soon as it comes to rest.
    * @param {string} typeId e.g. 'd6'

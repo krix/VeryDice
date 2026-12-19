@@ -1,14 +1,15 @@
 {
-  "name": "dicework",
+  "name": "verydice",
   "version": "1.0.0",
-  "description": "3D dice simulator with physically accurate rolling – three.js + Rapier",
+  "description": "VeryDice – Solo-Roguelike mit echten 3D-Würfeln (basiert auf DiceWork)",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
     "test:fairness": "node tests/fairness.mjs",
     "test:energy": "node tests/energy-audit.mjs",
-    "test": "node tests/energy-audit.mjs && node tests/fairness.mjs"
+    "test": "node tests/verydice.mjs && node tests/energy-audit.mjs && node tests/fairness.mjs",
+    "test:game": "node tests/verydice.mjs"
   },
   "license": "MIT",
   "dependencies": {
@@ -23,6 +24,6 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/krix/DiceWork.git"
+    "url": "https://github.com/krix/VeryDice.git"
   }
 }
