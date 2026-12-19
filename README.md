@@ -15,7 +15,7 @@ npm run test:game  # Tests der Spiellogik + Bot, der 2.000 Runs spielt
 
 ## Als App installieren (PWA)
 
-VeryDice ist eine Progressive Web App: Manifest, Icons und ein Service Worker liegen in `public/`. Wird der Inhalt von `dist/` über **https** ausgeliefert (z. B. Netlify oder Cloudflare Pages), lässt sich das Spiel am Handy über „Zum Startbildschirm hinzufügen“ installieren und läuft danach auch offline, im Hochformat und ohne Browserleiste. Als einzelne Datei (`dist/index.html` direkt geöffnet) funktioniert es weiterhin, dann aber ohne Installation.
+VeryDice ist eine Progressive Web App: Manifest, Icons und ein Service Worker liegen in `public/`. Der Workflow `.github/workflows/pages.yml` baut das Spiel bei jedem Push auf `main` und veröffentlicht es auf GitHub Pages: **https://krix.github.io/VeryDice/**. Über diese Adresse lässt sich das Spiel am Handy über „Zum Startbildschirm hinzufügen“ installieren und läuft danach auch offline, im Hochformat und ohne Browserleiste. Als einzelne Datei (`dist/index.html` direkt geöffnet) funktioniert es weiterhin, dann aber ohne Installation.
 
 Die Icons erzeugt `python3 scripts/make-icons.py`.
 
