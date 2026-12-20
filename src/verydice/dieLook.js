@@ -153,13 +153,21 @@ function stickerTexture(kind, value) {
   g.fillStyle = st.fg;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  const label = kind === 'number' ? String(value) : st.label;
-  g.font = `800 ${S * (label.length > 2 ? 0.34 : label.length > 1 ? 0.42 : 0.52)}px system-ui, sans-serif`;
-  g.fillText(label, S / 2, S * 0.53);
-  if (kind !== 'number') {
-    // die eigentliche Zahl klein in der Ecke
-    g.font = `800 ${S * 0.17}px system-ui, sans-serif`;
-    g.fillText(String(value), S * 0.76, S * 0.24);
+  // Die Zahl, mit der die Seite zählt, steht immer groß in der Mitte (außer beim Joker-Stern);
+  // die Farbe und das kleine Zeichen in der Ecke verraten den Effekt.
+  const big = kind === 'star' ? st.label : String(value);
+  if (kind === 'gold') {
+    // Münzrand um die Zahl
+    g.strokeStyle = 'rgba(90,60,5,.55)'; g.lineWidth = S * 0.03;
+    g.beginPath(); g.arc(S / 2, S * 0.52, S * 0.27, 0, Math.PI * 2); g.stroke();
+  }
+  g.fillStyle = st.fg;
+  g.font = `800 ${S * 0.46}px system-ui, sans-serif`;
+  g.fillText(big, S / 2, S * 0.54);
+  if (big === '6' || big === '9') g.fillRect(S * 0.41, S * 0.73, S * 0.18, S * 0.035); // Strich: 6 ≠ 9
+  if (kind !== 'number' && kind !== 'star' && kind !== 'gold') {
+    g.font = `800 ${S * (st.label.length > 2 ? 0.12 : 0.15)}px system-ui, sans-serif`;
+    g.fillText(st.label, S * 0.77, S * 0.22);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
