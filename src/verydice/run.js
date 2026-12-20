@@ -5,7 +5,7 @@ import { COMBOS } from './combos.js';
 import { scoreHand } from './scoring.js';
 import { DIE_TYPES } from '../core/dice-types.js';
 import {
-  MODS, MAX_LOAD, GLASS_BREAK, SHOP_DICE,
+  MODS, MAX_LOAD, GLASS_BREAK, SHOP_DICE, NUMBER_STICKER_PRICE,
   CHARMS, ZONES, BOSSES, TARGETS, ROUND_NAMES, ROUND_REWARD, DIE_SIDES, DIE_LABEL, DIE_PRICE,
   MAX_CHARMS, MAX_ZONES, MAX_HAND, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, RUNE_PRICE,
 } from './content.js';
@@ -114,6 +114,7 @@ export class Run {
     res = { ...res, broken };
     r.score += total;
     r.handsLeft--;
+    r.rerollsLeft += res.rerolls ?? 0;
     this.coins += res.coins;
     r.history.push({ combo: res.combo.name, total });
     this.stats.hands++;
@@ -159,7 +160,10 @@ export class Run {
         offers.push({ kind: 'die', id: type, price: DIE_PRICE[type] });
       } else if (roll < 0.62) {
         const id = pick(Object.keys(MODS), this.rand);
-        offers.push({ kind: 'mod', id, price: MODS[id].price });
+        if (id === 'number') {
+          const value = 1 + Math.floor(this.rand() * 6);
+          offers.push({ kind: 'mod', id, value, price: NUMBER_STICKER_PRICE[value] });
+        } else offers.push({ kind: 'mod', id, price: MODS[id].price });
       } else if (roll < 0.85) {
         const combo = pick(COMBOS.filter((c) => c.id !== 'high'), this.rand);
         offers.push({ kind: 'rune', id: combo.id, price: RUNE_PRICE });
@@ -180,7 +184,9 @@ export class Run {
         return { title: `Rune: ${c.name}`, text: `${c.name} +1 Stufe (+15 Grundwert, +1 Mult)`, tag: 'Rune' };
       }
       case 'zone': return { title: ZONES[offer.id].name, text: ZONES[offer.id].text, tag: 'Feld' };
-      case 'mod': return { title: MODS[offer.id].name, text: MODS[offer.id].text, tag: 'Würfel-Mod' };
+      case 'mod':
+        if (offer.id === 'number') return { title: `Aufkleber: ${offer.value}`, text: `Überklebt eine Seite deiner Wahl mit einer ${offer.value}`, tag: 'Aufkleber' };
+        return { title: MODS[offer.id].name, text: MODS[offer.id].text, tag: MODS[offer.id].sticker ? 'Aufkleber' : 'Würfel-Mod' };
     }
   }
 
@@ -209,7 +215,7 @@ export class Run {
       if (!this.canMod(offer.id, die, target?.face)) return false;
       const m = MODS[offer.id];
       if (offer.id === 'number') {
-        const v = target.value;
+        const v = offer.value;
         if (!(v >= 1 && v <= die.sides)) return false;
         die.faces[target.face] = v;
         die.stickers[target.face] = 'number';

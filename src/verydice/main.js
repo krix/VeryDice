@@ -9,6 +9,7 @@ import { DIE_TYPES, numericValue } from '../core/dice-types.js';
 import { Run } from './run.js';
 import { TableView } from './tableView.js';
 import { spawnItem, dieSummary } from './dieLook.js';
+import { BagPreview } from './bagPreview.js';
 import { CHARMS, ZONES, MODS, STICKER_STYLE, DIE_LABEL, MAX_CHARMS, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, TARGETS, ROUND_NAMES } from './content.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,8 +26,10 @@ async function start() {
   const stage = new Stage($('scene'));
   const physics = new PhysicsWorld();
   const audio = new DiceAudio();
-  const theme = THEMES[0];
+  const progress = loadProgress();
+  let theme = THEMES.find((t) => t.id === localStorageGet('vd-style') && isUnlocked(t.id, progress)) ?? THEMES[0];
   const roller = new DiceRoller({ physics, stage, audio, theme, seed });
+  const preview = new BagPreview();
   const table = new TableView(stage);
 
   let run = new Run(seed);
@@ -160,7 +163,7 @@ async function start() {
     audio.unlock();
     run.useReroll();
     const fresh = roller.rethrow(loose.map((e) => e.die), { gesture });
-    loose.forEach((e, i) => { e.die = fresh[i]; e.result = null; });
+    loose.forEach((e, i) => { e.die = fresh[i]; e.result = null; e.hopped = false; });
     state = 'rolling';
     stage.setHiRes(false);
     refreshHud();
@@ -178,6 +181,13 @@ async function start() {
 
   roller.addEventListener('result', () => {
     if (state !== 'rolling') return;
+    // Feder-Aufkleber oben: der Würfel hüpft einmal von selbst
+    let hopped = false;
+    for (const e of onTable) {
+      if (e.held || e.hopped || !e.die.result) continue;
+      if (e.hd.stickers[e.die.result.index] === 'spring') { e.hopped = true; roller.hop(e.die); hopped = true; }
+    }
+    if (hopped) { requestRender(); return; }
     const tray = physics.tray;
     for (const e of onTable) {
       const r = e.die.result;
@@ -241,6 +251,7 @@ async function start() {
 
   // ── Overlays: Rundenstart, Sieg, Laden, Ende ─────────────────────
   function showOverlay() {
+    preview.clear();
     state = 'menu';
     refreshControls();
     const p = $('panel');
@@ -253,10 +264,13 @@ async function start() {
         <p>Erreiche mit ${boss?.hands ?? 4} Würfen mindestens</p>
         <div class="big">${run.target.toLocaleString('de-DE')}</div>
         <p>Punkte. Du hast ${boss?.rerolls ?? 3} Nachwürfe für die ganze Runde.</p>
-        ${boss ? `<div class="boss-box"><b>Boss: ${esc(boss.name)}</b>${esc(boss.text)}</div>` : ''}`;
+        ${boss ? `<div class="boss-box"><b>Boss: ${esc(boss.name)}</b>${esc(boss.text)}</div>` : ''}
+        <h3>Dein Beutel</h3><div class="bag-tiles" id="introBag"></div>`;
+      preview.show(p.querySelector('#introBag'), run.bag.map((d) => ({ die: d, caption: modCaption(d) })), theme);
       p.appendChild(btn('Los geht’s', () => {
         $('overlay').hidden = true;
         run.startRound();
+        recordProgress({ bestTable: run.table });
         physics.setTilt(run.boss?.tilt ? TILT : 0, 0);
         drawZones();
         newHand();
@@ -275,6 +289,7 @@ async function start() {
       renderShop(p, btn);
     } else if (run.phase === 'lost' || run.phase === 'victory') {
       const won = run.phase === 'victory';
+      if (won && !run.counted) { run.counted = true; recordProgress({ win: true }); }
       p.innerHTML = `<h2>${won ? 'Gewonnen!' : 'Der Run ist vorbei'}</h2>
         <p>${won ? 'Du hast alle 8 Tische bezwungen.' : `Erreicht: Tisch ${run.table}, ${esc(run.roundName)} (${run.round.score.toLocaleString('de-DE')} von ${run.target.toLocaleString('de-DE')}).`}</p>
         <div class="lines"><span>Bester Wurf</span><span>${run.stats.best.toLocaleString('de-DE')}</span><span>Würfe gesamt</span><span>${run.stats.hands}</span></div>`;
@@ -289,6 +304,7 @@ async function start() {
 
   let armed = null; // Verkaufen/Entfernen braucht zwei Tipps
   function renderShop(p, btn) {
+    preview.clear();
     const nextTable = run.roundIndex === 2 ? run.table + 1 : run.table;
     const nextRound = ROUND_NAMES[(run.roundIndex + 1) % 3];
     p.innerHTML = `<div class="shop-head"><h2>Laden</h2><span class="coins">${run.coins} Münzen</span></div>
@@ -345,43 +361,59 @@ async function start() {
     owned(p.querySelector('#ownedZones'), run.zones.map((z, slot) => z && ({
       key: 'z' + slot, label: ZONES[z].name, hint: `+${Math.floor(ZONES[z].price / 2)}`, info: ZONES[z].text + ' · Nochmal tippen zum Verkaufen.', act: () => run.sellZone(slot),
     })).filter(Boolean));
-    owned(p.querySelector('#ownedBag'), run.bag.map((d) => ({
-      key: 'b' + d.uid, label: dieSummary(d, DIE_LABEL[d.type]), hint: '', disabled: !run.canRemoveDie(), info: 'Nochmal tippen, um den Würfel für 3 Münzen aus dem Beutel zu entfernen.', act: () => run.removeDie(d.uid),
-    })));
+    const bagEl = p.querySelector('#ownedBag');
+    bagEl.className = 'bag-tiles';
+    preview.show(bagEl, run.bag.map((d) => ({
+      die: d, caption: modCaption(d), armed: armed === 'b' + d.uid,
+      onClick: () => {
+        if (!run.canRemoveDie()) { info(dieSummary(d, DIE_LABEL[d.type]), run.bag.length <= run.handSize ? 'Der Beutel braucht mindestens so viele Würfel, wie du in der Hand hast.' : 'Entfernen kostet 3 Münzen.'); return; }
+        if (armed !== 'b' + d.uid) { armed = 'b' + d.uid; info(dieSummary(d, DIE_LABEL[d.type]), 'Nochmal tippen, um den Würfel für 3 Münzen aus dem Beutel zu entfernen.'); renderShop(p, btn); return; }
+        armed = null; run.removeDie(d.uid); refreshHud(); renderShop(p, btn);
+      },
+    })), theme);
     p.appendChild(btn('Weiter', () => { armed = null; run.nextRound(); refreshHud(); showOverlay(); }));
   }
 
   /** Mod kaufen: Würfel wählen, dann Seite, dann (bei Zahl-Aufklebern) die neue Zahl. */
   function renderModPicker(p, btn, offer, pickState) {
+    preview.clear();
     const m = MODS[offer.id];
     const die = run.bag.find((d) => d.uid === pickState.uid);
     const back = () => renderShop(p, btn);
     const finish = (target) => { if (run.buy(offer, target)) { refreshHud(); } renderShop(p, btn); };
     const choices = document.createElement('div');
     choices.className = 'owned picker';
-    let title, hint;
+    let title, hint, tiles = null;
     if (!die) {
       title = 'Welcher Würfel?';
-      hint = m.text;
-      for (const d of run.bag) {
+      hint = offer.id === 'number' ? `Überklebt eine Seite mit einer ${offer.value}` : m.text;
+      choices.className = 'bag-tiles';
+      tiles = run.bag.map((d) => {
         const ok = m.target === 'die' ? run.canMod(offer.id, d) : d.faces.some((_, f) => run.canMod(offer.id, d, f));
-        addChoice(choices, dieSummary(d, DIE_LABEL[d.type]), !ok, () => (m.target === 'die' ? finish({ uid: d.uid }) : renderModPicker(p, btn, offer, { uid: d.uid })));
-      }
-    } else if (pickState.face == null) {
-      title = offer.id === 'load' ? 'Welche Zahl soll öfter oben liegen?' : 'Welche Seite?';
+        return { die: d, caption: modCaption(d), disabled: !ok, onClick: () => (m.target === 'die' ? finish({ uid: d.uid }) : renderModPicker(p, btn, offer, { uid: d.uid })) };
+      });
+    } else {
+      tiles = [{ die, big: true }];
+      title = offer.id === 'load' ? 'Welche Zahl soll öfter oben liegen?' : offer.id === 'number' ? `Welche Seite wird zur ${offer.value}?` : 'Auf welche Seite?';
       hint = dieSummary(die, DIE_LABEL[die.type]);
       die.faces.map((v, f) => ({ v, f })).sort((a, b) => a.v - b.v).forEach(({ v, f }) => {
         const st = die.stickers[f];
         const label = `${numericValue(DIE_TYPES[die.type], v)}${st && st !== 'number' ? ' ' + STICKER_STYLE[st].label : ''}${die.load?.face === f ? ' ⚖' : ''}`;
-        addChoice(choices, label, !run.canMod(offer.id, die, f), () => (m.target === 'faceValue' ? renderModPicker(p, btn, offer, { uid: die.uid, face: f }) : finish({ uid: die.uid, face: f })));
+        addChoice(choices, label, !run.canMod(offer.id, die, f), () => finish({ uid: die.uid, face: f }));
       });
-    } else {
-      title = 'Neue Zahl für diese Seite';
-      hint = `Bisher: ${die.faces[pickState.face]}`;
-      for (let v = 1; v <= die.sides; v++) addChoice(choices, String(v), false, () => finish({ uid: die.uid, face: pickState.face, value: v }));
     }
-    p.innerHTML = `<div class="shop-head"><h2>${esc(m.name)}</h2><span class="coins">${offer.price} Münzen</span></div><h3>${esc(title)}</h3><p class="note">${esc(hint)}</p>`;
-    p.appendChild(choices);
+    const name = offer.id === 'number' ? `Aufkleber: ${offer.value}` : m.name;
+    p.innerHTML = `<div class="shop-head"><h2>${esc(name)}</h2><span class="coins">${offer.price} Münzen</span></div><h3>${esc(title)}</h3><p class="note">${esc(hint)}</p>`;
+    if (die) {
+      const big = document.createElement('div');
+      big.className = 'bag-tiles center';
+      p.appendChild(big);
+      preview.show(big, tiles, theme);
+      p.appendChild(choices);
+    } else {
+      p.appendChild(choices);
+      preview.show(choices, tiles, theme);
+    }
     const cancel = document.createElement('button');
     cancel.className = 'ghost wide';
     cancel.textContent = 'Abbrechen';
@@ -395,6 +427,45 @@ async function start() {
     b.addEventListener('click', fn);
     el.appendChild(b);
   }
+
+  // Fortschritt merken und neu freigeschaltete Stile melden
+  function recordProgress({ bestTable, win }) {
+    const before = STYLES.filter((st) => isUnlocked(st.id, progress)).map((st) => st.id);
+    if (bestTable) progress.bestTable = Math.max(progress.bestTable, bestTable);
+    if (win) progress.wins++;
+    saveProgress(progress);
+    const fresh = STYLES.filter((st) => isUnlocked(st.id, progress) && !before.includes(st.id));
+    if (fresh.length) info('Neuer Würfelstil!', `${THEMES.find((t) => t.id === fresh[0].id).name} ist freigeschaltet. Tippe oben auf die Palette.`);
+    renderStyles();
+  }
+
+  // Stilauswahl (Palette oben rechts)
+  const STYLE_NAMES = { ivory: 'Elfenbein', jade: 'Jade', obsidian: 'Obsidian', brass: 'Messing', sapphire: 'Saphirglas', ruby: 'Rubinkristall' };
+  function renderStyles() {
+    const pop = $('styles');
+    pop.innerHTML = '<h4>Würfelstil</h4>';
+    for (const st of STYLES) {
+      const t = THEMES.find((x) => x.id === st.id);
+      const open = isUnlocked(st.id, progress);
+      const b = document.createElement('button');
+      b.disabled = !open;
+      if (t === theme) b.classList.add('sel');
+      b.innerHTML = `<span class="swatch" style="background:${t.body};color:${t.ink}">6</span><span>${STYLE_NAMES[st.id]}${open ? '' : `<small>🔒 ${esc(st.unlock.text)}</small>`}</span>`;
+      b.addEventListener('click', () => {
+        theme = t;
+        roller.setTheme(t);
+        localStorageSet('vd-style', t.id);
+        pop.hidden = true;
+        renderStyles();
+        if (!$('overlay').hidden && run.phase === 'shop') renderShop($('panel'), (label, fn) => { const x = document.createElement('button'); x.className = 'primary'; x.textContent = label; x.addEventListener('click', fn); return x; });
+        requestRender();
+      });
+      pop.appendChild(b);
+    }
+  }
+  renderStyles();
+  $('styleBtn').addEventListener('click', (e) => { e.stopPropagation(); $('styles').hidden = !$('styles').hidden; });
+  document.addEventListener('click', (e) => { if (!$('styles').contains(e.target)) $('styles').hidden = true; });
 
   let infoTimer;
   function info(title, text) {
@@ -498,6 +569,33 @@ async function start() {
   } else {
     requestAnimationFrame(frame);
   }
+}
+
+/** Kurztext unter einer Würfel-Kachel: nur die Mods. */
+function modCaption(d) {
+  const s = dieSummary(d, '').replace(/^ · /, '');
+  return s || 'unverändert';
+}
+
+// ── Würfelstile und Freischalten ──────────────────────────────────
+// Fortschritt über alle Runs: bester erreichter Tisch und gewonnene Runs.
+const STYLES = [
+  { id: 'ivory', unlock: null },
+  { id: 'jade', unlock: null },
+  { id: 'obsidian', unlock: { table: 2, text: 'Erreiche Tisch 2' } },
+  { id: 'brass', unlock: { table: 4, text: 'Erreiche Tisch 4' } },
+  { id: 'sapphire', unlock: { table: 6, text: 'Erreiche Tisch 6' } },
+  { id: 'ruby', unlock: { wins: 1, text: 'Gewinne einen Run' } },
+];
+function loadProgress() {
+  try { return { bestTable: 1, wins: 0, ...JSON.parse(localStorage.getItem('vd-progress') || '{}') }; } catch { return { bestTable: 1, wins: 0 }; }
+}
+function saveProgress(p) { localStorageSet('vd-progress', JSON.stringify(p)); }
+function isUnlocked(id, p) {
+  const st = STYLES.find((s) => s.id === id);
+  if (!st) return false;
+  const u = st.unlock;
+  return !u || (u.table && p.bestTable >= u.table) || (u.wins && p.wins >= u.wins);
 }
 
 function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 300); }

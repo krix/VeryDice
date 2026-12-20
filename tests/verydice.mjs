@@ -86,8 +86,8 @@ console.log('✓ Ablauf');
   run.coins = 100;
   const die = run.bag[0];
   const six = die.faces.indexOf(6);
-  const buy = (id, target) => run.buy({ kind: 'mod', id, price: 1 }, target);
-  assert.ok(buy('number', { uid: die.uid, face: die.faces.indexOf(1), value: 6 }));
+  const buy = (id, target, value) => run.buy({ kind: 'mod', id, price: 1, value }, target);
+  assert.ok(buy('number', { uid: die.uid, face: die.faces.indexOf(1) }, 6));
   assert.equal(die.faces.filter((v) => v === 6).length, 2);
   assert.ok(buy('load', { uid: die.uid, face: six }));
   assert.ok(buy('load', { uid: die.uid, face: six }));
@@ -100,6 +100,19 @@ console.log('✓ Ablauf');
   assert.ok(buy('x2', { uid: die.uid, face: six }));
   assert.equal(die.stickers[six], 'x2');
   assert.equal(run.coins, 94); // 6 erfolgreiche Käufe à 1
+  // Zahl-Aufkleber aus dem Laden haben eine feste Zahl
+  run.openShop();
+  for (let i = 0; i < 30; i++) {
+    for (const o of run.shop.offers) if (o.kind === 'mod' && o.id === 'number') assert.ok(o.value >= 1 && o.value <= 6 && run.describe(o).title === `Aufkleber: ${o.value}`);
+    run.coins = 100; run.rerollShop();
+  }
+}
+// Spezialaufkleber
+{
+  const clover = scoreHand([d(4, 'd6', { sticker: 'clover' }), d(4), d(4), d(1), d(2)], run0());
+  assert.equal(clover.rerolls, 1);
+  const plus = scoreHand([d(4, 'd6', { sticker: 'plus' }), d(4), d(4), d(1), d(2)], run0());
+  assert.equal(plus.total, (45 + 20) * 3);
 }
 console.log('✓ Mods');
 
@@ -147,8 +160,8 @@ function botRun(seed) {
           for (const die of [...run.bag].sort((a, b) => modCount(a) - modCount(b))) {
             const six = die.faces.indexOf(6);
             const low = die.faces.findIndex((v, f) => v < 4 && !die.stickers[f]);
-            const t = o.id === 'number' ? { uid: die.uid, face: low, value: 6 } : { uid: die.uid, face: six };
-            if (o.id === 'number' && low < 0) continue;
+            const t = o.id === 'number' ? { uid: die.uid, face: low } : { uid: die.uid, face: six };
+            if (o.id === 'number' && (low < 0 || o.value < 5)) continue;
             if (run.buy(o, t)) break;
           }
           continue;

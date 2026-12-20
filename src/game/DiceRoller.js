@@ -28,6 +28,13 @@ const geometryFor = (type, cut = 'round') => {
   return geometryCache.get(key);
 };
 
+/** A die mesh without physics (e.g. for previews). */
+export function createDieMesh(type, theme) {
+  const cut = theme.cut ?? 'round';
+  const mesh = new THREE.Mesh(geometryFor(type, cut), dieMaterial(type, theme));
+  return mesh;
+}
+
 export class DiceRoller extends EventTarget {
   /**
    * @param {object} opts
@@ -70,7 +77,7 @@ export class DiceRoller extends EventTarget {
     const oldCut = this.cut;
     this.theme = theme;
     for (const d of this.dice) {
-      d.mesh.material = dieMaterial(d.type, theme);
+      d.mesh.material = dieMaterial(d.type, d.extra?.theme ?? theme);
       if (this.cut !== oldCut) {
         d.mesh.geometry = geometryFor(d.type, this.cut);
         this.physics.setRoundness(d.id, roundnessFor(d.type, this.cut));
@@ -166,6 +173,18 @@ export class DiceRoller extends EventTarget {
   }
 
   /** @param {Array<{type, theme?, physics?, decorate?}>} items */
+  /** Lets a lying die hop up once more by itself (it is evaluated again when it comes to rest). */
+  hop(die) {
+    const body = this.physics.dice.get(die.id)?.body;
+    if (!body) return;
+    const r = this.rand, m = body.mass();
+    const I = m * die.type.size * die.type.size * 0.4;
+    body.applyImpulse({ x: (r() - 0.5) * 40 * m, y: 150 * m, z: (r() - 0.5) * 40 * m }, true);
+    body.applyTorqueImpulse({ x: (r() - 0.5) * 70 * I, y: (r() - 0.5) * 70 * I, z: (r() - 0.5) * 70 * I }, true);
+    this.rolling = true;
+    this.idleFrames = 0;
+  }
+
   _throwTypes(items, gesture) {
     if (!items.length) return [];
     const throws = makeThrow(items.map((it) => it.type.size), this.physics.tray, this.rand, gesture);

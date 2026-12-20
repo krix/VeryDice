@@ -127,13 +127,16 @@ export const RUNE_PRICE = 3;
 
 /**
  * Würfel-Mods: verändern einen einzelnen Würfel im Beutel dauerhaft.
- * target: 'die' (nur Würfel wählen), 'face' (Würfel + Seite), 'faceValue' (Würfel + Seite + neue Zahl)
+ * target: 'die' (nur Würfel wählen) oder 'face' (Würfel + Seite). Zahl-Aufkleber bringen ihre Zahl aus dem Laden mit.
  */
 export const MODS = {
-  number: { name: 'Aufkleber: Zahl', text: 'Eine Seite zeigt dauerhaft eine andere Zahl', price: 2, target: 'faceValue', sticker: true },
+  number: { name: 'Aufkleber: Zahl', text: 'Überklebt eine Seite mit dieser Zahl', price: 2, target: 'face', sticker: true },
   x2: { name: 'Aufkleber: ×2', text: 'Liegt diese Seite oben: Multiplikator ×2', price: 5, target: 'face', sticker: true },
   gold: { name: 'Aufkleber: Gold', text: 'Liegt diese Seite oben: +3 Münzen', price: 3, target: 'face', sticker: true },
   star: { name: 'Aufkleber: Stern', text: 'Liegt diese Seite oben: Joker wie ein schiefer Würfel', price: 5, target: 'face', sticker: true },
+  clover: { name: 'Aufkleber: Kleeblatt', text: 'Liegt diese Seite oben: +1 Nachwurf in dieser Runde', price: 4, target: 'face', sticker: true },
+  spring: { name: 'Aufkleber: Feder', text: 'Liegt diese Seite oben, hüpft der Würfel noch einmal von selbst', price: 3, target: 'face', sticker: true },
+  plus: { name: 'Aufkleber: Plus', text: 'Liegt diese Seite oben: +20 Grundwert', price: 3, target: 'face', sticker: true },
   load: { name: 'Zinken', text: 'Gewicht im Würfel: die gewählte Zahl kommt öfter oben (bis Stufe 3)', price: 3, target: 'face' },
   lead: { name: 'Blei', text: 'Schwer, rollt kaum weiter und bleibt nah am Wurfpunkt', price: 3, target: 'die', material: true },
   rubber: { name: 'Gummi', text: 'Springt wild – gut für Felder und den Magneten', price: 3, target: 'die', material: true },
@@ -165,4 +168,10 @@ export const STICKER_STYLE = {
   x2: { bg: '#ff8a5c', fg: '#2a1206', label: '×2' },
   gold: { bg: '#f2c94c', fg: '#3a2a05', label: '●' },
   star: { bg: '#d59bff', fg: '#2a0f3a', label: '★' },
+  clover: { bg: '#7be0a8', fg: '#0d3320', label: '♣' },
+  spring: { bg: '#9fd8ff', fg: '#0c2a3d', label: '↑' },
+  plus: { bg: '#8fb7ff', fg: '#0c1c3d', label: '+20' },
 };
+
+/** Preis eines Zahl-Aufklebers je nach Zahl (eine 6 ist begehrter als eine 1). */
+export const NUMBER_STICKER_PRICE = [0, 1, 1, 2, 2, 3, 4];

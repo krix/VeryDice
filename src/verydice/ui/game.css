@@ -120,3 +120,24 @@
 .owned.picker button { min-width: 48px; min-height: 44px; font-size: 15px; }
 .owned.picker button:disabled { opacity: .35; }
 .panel .ghost.wide { width: 100%; margin-top: 16px; }
+
+/* Drehende Würfel-Vorschau (Beutel, Laden) */
+.bag-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; margin-top: 6px; }
+.bag-tiles.center { display: flex; justify-content: center; }
+.bag-tile { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 2px 6px; border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid var(--line); }
+.bag-tile canvas { width: 64px; height: 64px; }
+.bag-tile.big canvas { width: 120px; height: 120px; }
+.bag-tile.big { background: none; border: 0; }
+.bag-tile small { font-size: 9.5px; line-height: 1.25; color: var(--muted); text-align: center; padding: 0 2px; }
+.bag-tile.armed { border-color: #ff9c88; }
+.bag-tile:disabled { opacity: .35; }
+.bag-tile:not(:disabled):active { transform: scale(.96); }
+
+/* Stilauswahl */
+.popover.styles { z-index: 8; }
+.popover.styles h4 { margin: 4px 8px 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.popover.styles button span:last-child { display: flex; flex-direction: column; }
+.popover.styles button small { font-size: 11px; color: var(--muted); }
+.popover.styles button:disabled { opacity: .5; cursor: default; }
+/* Palette und Ton bleiben auch über Laden und Rundenstart erreichbar */
+.top .actions { position: relative; z-index: 9; }

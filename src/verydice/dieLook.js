@@ -21,30 +21,67 @@ export function spawnItem(die) {
     const f = type.faces[die.load.face];
     item.physics = { ...item.physics, load: { normal: f.normal.map((c) => -c), dist: f.d * type.size, frac: LOAD_MASS[die.load.level] } };
   }
-  const stickers = Object.entries(die.stickers);
-  if (stickers.length || die.engraved) {
-    item.decorate = (mesh) => {
-      for (const [face, kind] of stickers) mesh.add(stickerMesh(type, Number(face), kind, die.faces[face]));
-    };
-  }
+  item.decorate = (mesh) => decorateDie(mesh, die);
   return item;
 }
 
-function stickerMesh(type, faceIndex, kind, value) {
+/** Hängt die Aufkleber eines Würfels an ein Mesh (Tisch und Vorschau). */
+export function decorateDie(mesh, die) {
+  const type = DIE_TYPES[die.type];
+  for (const [face, kind] of Object.entries(die.stickers)) mesh.add(stickerMesh(type, Number(face), kind, die.faces[face], die.uid));
+}
+
+function stickerMesh(type, faceIndex, kind, value, seed) {
   if (!framesCache.has(type.id)) framesCache.set(type.id, faceFrames(type));
   const fr = framesCache.get(type.id)[faceIndex];
   const f = type.faces[faceIndex];
-  const s = fr.Rf * fr.inr * type.size * 1.25; // Kantenlänge des Aufklebers
-  const geo = new THREE.PlaneGeometry(s, s);
-  const mat = new THREE.MeshStandardMaterial({ map: stickerTexture(kind, value), transparent: true, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2 });
-  const m = new THREE.Mesh(geo, mat);
+  const s = fr.Rf * fr.inr * type.size * 1.3; // Kantenlänge des Aufklebers
+  const group = new THREE.Group();
+
+  // weicher Schatten unter dem Aufkleber – er liegt sichtbar AUF der Oberfläche
+  const shadow = new THREE.Mesh(new THREE.PlaneGeometry(s * 1.12, s * 1.12), shadowMaterial());
+  shadow.position.set(s * 0.025, -s * 0.03, 0.004);
+  group.add(shadow);
+
+  const sticker = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshPhysicalMaterial({
+    map: stickerTexture(kind, value), transparent: true, alphaTest: 0.02,
+    roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.12, sheen: 0.3,
+    polygonOffset: true, polygonOffsetFactor: -3,
+  }));
+  sticker.position.z = 0.016;
+  group.add(sticker);
+
+  // leicht schief aufgeklebt, wie von Hand – je Würfel und Seite immer gleich
+  const rnd = mulberry(seed * 31 + faceIndex * 7 + 3);
+  group.rotation.z = (rnd() - 0.5) * 0.22;
+  group.position.x = (rnd() - 0.5) * s * 0.06;
+  group.position.y = (rnd() - 0.5) * s * 0.06;
+
+  const holder = new THREE.Group();
   const n = new THREE.Vector3(...f.normal);
-  const up = new THREE.Vector3(...fr.up);
-  const right = new THREE.Vector3(...fr.right);
-  m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, n));
-  m.position.copy(new THREE.Vector3(...f.center).multiplyScalar(type.size)).addScaledVector(n, 0.012);
-  m.castShadow = false;
-  return m;
+  holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...fr.right), new THREE.Vector3(...fr.up), n));
+  holder.position.copy(new THREE.Vector3(...f.center).multiplyScalar(type.size));
+  holder.add(group);
+  return holder;
+}
+
+let shadowMat = null;
+function shadowMaterial() {
+  if (shadowMat) return shadowMat;
+  const S = 128;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  // weicher Rand über shadowBlur (ctx.filter fehlt in älteren Safari-Versionen):
+  // die Form liegt außerhalb der Leinwand, nur ihr Schatten fällt hinein
+  g.shadowColor = 'rgba(0,0,0,0.6)';
+  g.shadowBlur = 10;
+  g.shadowOffsetX = S;
+  g.fillStyle = '#000';
+  g.beginPath(); g.roundRect(S * 0.12 - S, S * 0.12, S * 0.76, S * 0.76, S * 0.14); g.fill();
+  const t = new THREE.CanvasTexture(c);
+  shadowMat = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  return shadowMat;
 }
 
 function stickerTexture(kind, value) {
@@ -55,29 +92,44 @@ function stickerTexture(kind, value) {
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
+  // weißer Stanzrand wie bei einem Vinyl-Aufkleber
+  g.fillStyle = '#fbfaf6';
+  g.beginPath(); g.roundRect(S * 0.03, S * 0.03, S * 0.94, S * 0.94, S * 0.2); g.fill();
   g.fillStyle = st.bg;
-  g.beginPath();
-  g.roundRect(S * 0.06, S * 0.06, S * 0.88, S * 0.88, S * 0.16);
-  g.fill();
-  g.strokeStyle = 'rgba(0,0,0,.18)';
-  g.lineWidth = S * 0.025;
-  g.stroke();
+  g.beginPath(); g.roundRect(S * 0.1, S * 0.1, S * 0.8, S * 0.8, S * 0.15); g.fill();
+  // Glanzkante oben links
+  const sheen = g.createLinearGradient(0, 0, S, S);
+  sheen.addColorStop(0, 'rgba(255,255,255,.45)');
+  sheen.addColorStop(0.35, 'rgba(255,255,255,0)');
+  sheen.addColorStop(1, 'rgba(0,0,0,.12)');
+  g.fillStyle = sheen;
+  g.beginPath(); g.roundRect(S * 0.1, S * 0.1, S * 0.8, S * 0.8, S * 0.15); g.fill();
   g.fillStyle = st.fg;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   const label = kind === 'number' ? String(value) : st.label;
-  g.font = `700 ${S * (label.length > 1 ? 0.46 : 0.58)}px system-ui, sans-serif`;
+  g.font = `800 ${S * (label.length > 2 ? 0.34 : label.length > 1 ? 0.42 : 0.52)}px system-ui, sans-serif`;
   g.fillText(label, S / 2, S * 0.53);
   if (kind !== 'number') {
     // die eigentliche Zahl klein in der Ecke
-    g.font = `700 ${S * 0.2}px system-ui, sans-serif`;
-    g.fillText(String(value), S * 0.8, S * 0.22);
+    g.font = `800 ${S * 0.17}px system-ui, sans-serif`;
+    g.fillText(String(value), S * 0.76, S * 0.24);
   }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   texCache.set(key, t);
   return t;
+}
+
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** Kurzbeschreibung eines Würfels für Listen, z. B. „D6 · Blei · 6⚖2 · ★“ */
