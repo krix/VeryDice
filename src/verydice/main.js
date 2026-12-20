@@ -7,6 +7,7 @@ import { DiceRoller } from '../game/DiceRoller.js';
 import { DiceAudio } from '../audio/DiceAudio.js';
 import { DIE_TYPES, numericValue } from '../core/dice-types.js';
 import { Run } from './run.js';
+import { COMBOS, COMBO_EXAMPLE, RUNE_BASE, RUNE_MULT } from './combos.js';
 import { TableView } from './tableView.js';
 import { spawnItem, dieSummary } from './dieLook.js';
 import { BagPreview } from './bagPreview.js';
@@ -128,6 +129,38 @@ async function start() {
     $('comboCalc').innerHTML = `${Math.round(p.base)} × ${fmt(p.mult)} = <b>${p.total.toLocaleString('de-DE')}</b>`;
   }
 
+  // ── Wertung im Detail (Tipp auf die Kombinationszeile) ─────────────
+  let lastScore = null; // zuletzt gewerteter Wurf, falls gerade nichts auf dem Tisch liegt
+  function openScoreSheet() {
+    const p = state === 'settled' && onTable.length ? run.preview(results()) : lastScore;
+    let html = '';
+    if (p) {
+      html += `<h3>${state === 'settled' ? 'Dieser Wurf' : 'Letzter Wurf'}</h3>
+        <p class="formula">Punkte = (Grundwert + Augen + Boni) × (Mult + Boni). Die Reihenfolge zählt: Ein ×-Bonus vervielfacht den Mult, der bis dahin erreicht ist.</p>
+        <table><tr><th>Quelle</th><th>Wirkung</th><th>Grundwert</th><th>Mult</th></tr>`;
+      for (const st of p.steps) {
+        const val = st.kind === 'combo' ? 'Start' : esc(st.text);
+        const keepB = st.base ?? '', keepM = st.mult ?? '';
+        html += `<tr><td>${esc(st.src)}</td><td class="k-${st.kind}">${val}</td><td>${keepB === '' ? '' : Math.round(keepB)}</td><td>${keepM === '' ? '' : fmt(keepM)}</td></tr>`;
+      }
+      html += `<tr class="sum-row"><td>Ergebnis</td><td colspan="2">${Math.round(p.base)} × ${fmt(p.mult)}</td><td>${p.total.toLocaleString('de-DE')}</td></tr></table>`;
+    }
+    const cur = p?.combo?.id;
+    html += `<h3>Kombinationen</h3>
+      <p class="formula">Es zählt immer die beste Kombination. Schiefe Würfel und Stern-Aufkleber sind Joker. Jede Rune hebt eine Kombination um +${RUNE_BASE} Grundwert und +${RUNE_MULT} Mult.</p>
+      <table><tr><th>Kombination</th><th>Grundwert</th><th>Mult</th></tr>`;
+    for (const c of COMBOS) {
+      const lv = run.runes?.[c.id] ?? 0;
+      html += `<tr class="${c.id === cur ? 'cur' : ''}"><td>${esc(c.name)}${lv ? ` <b class="k-mult">Stufe ${lv + 1}</b>` : ''}<small>${esc(COMBO_EXAMPLE[c.id])}</small></td><td>${c.base + lv * RUNE_BASE}</td><td>${c.mult + lv * RUNE_MULT}</td></tr>`;
+    }
+    html += '</table>';
+    $('scoreBody').innerHTML = html;
+    $('scoreSheet').hidden = false;
+  }
+  $('combo').addEventListener('click', openScoreSheet);
+  $('scoreClose').addEventListener('click', () => { $('scoreSheet').hidden = true; });
+  $('scoreSheet').addEventListener('click', (e) => { if (e.target === $('scoreSheet')) $('scoreSheet').hidden = true; });
+
   const results = () => onTable.map((e) => ({
     uid: e.hd.uid, type: e.hd.type, sides: e.hd.sides, material: e.hd.material, engraved: e.hd.engraved,
     modded: !!(e.hd.material || e.hd.load || e.hd.engraved || Object.keys(e.hd.stickers).length),
@@ -218,6 +251,7 @@ async function start() {
     state = 'scoring';
     refreshControls();
     const res = run.scoreHand(results());
+    lastScore = res;
     if (res.broken?.length) res.steps.push({ src: 'Glas', text: `${res.broken.length} Würfel zerbrochen`, kind: 'xmult' });
     await showSteps(res);
     refreshHud();

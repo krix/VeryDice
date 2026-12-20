@@ -50,7 +50,7 @@
     <div class="popup" id="popup" aria-live="polite"></div>
 
     <footer class="dock" id="dock">
-      <div class="combo" id="combo"><span class="name" id="comboName">Wirf deine Würfel</span><span class="calc" id="comboCalc"></span></div>
+      <button class="combo" id="combo" type="button" aria-label="Wertung im Detail"><span class="name" id="comboName">Wirf deine Würfel</span><span class="calc"><span id="comboCalc"></span><i class="info-dot" aria-hidden="true">i</i></span></button>
       <div class="hand" id="hand"></div>
       <div class="row">
         <button class="ghost" id="rerollBtn">Nachwerfen</button>
@@ -61,6 +61,7 @@
 
     <div class="overlay" id="overlay" hidden><div class="panel" id="panel"></div></div>
     <div class="info-pop" id="infoPop" hidden></div>
+    <div class="sheet-wrap" id="scoreSheet" hidden><div class="sheet" role="dialog" aria-label="Wertung"><div class="sheet-head"><h2>Wertung</h2><button class="sheet-close" id="scoreClose" type="button" aria-label="Schließen">✕</button></div><div id="scoreBody"></div></div></div>
 
     <div class="loading" id="loading"><div class="spinner"></div><p>Lade Physik …</p></div>
   </div>

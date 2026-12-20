@@ -28,7 +28,7 @@
 @keyframes flash { 40% { background: rgba(226, 183, 101, .55); transform: scale(1.08); } }
 
 /* Hand und Kombinationsanzeige */
-.combo { max-width: 560px; margin: 0 auto; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 26px; }
+.combo { width: 100%; max-width: 560px; margin: 0 auto; display: flex; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; align-items: baseline; justify-content: space-between; gap: 10px; min-height: 26px; }
 .combo .name { font-family: var(--serif); font-size: 21px; }
 .combo .calc { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .combo .calc b { color: var(--brass); font-size: 16px; }
@@ -146,3 +146,24 @@
 .popover.styles button.active span:last-child::after { content: 'im aktuellen Run'; font-size: 10px; color: var(--accent, #e9c46a); letter-spacing: .05em; }
 .panel .style-box { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(140, 200, 255, .08); border: 1px solid rgba(140, 200, 255, .3); color: #cfe6ff; }
 .panel .style-box b { display: block; color: #9fd0ff; margin-bottom: 2px; }
+
+.combo .calc { display: inline-flex; align-items: center; gap: 8px; }
+.combo .info-dot { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); font: italic 700 11px var(--serif); color: var(--muted); }
+.sheet-wrap { position: absolute; inset: 0; z-index: 7; display: flex; align-items: flex-end; justify-content: center; background: rgba(8, 9, 12, .6); backdrop-filter: blur(4px); }
+.sheet { width: 100%; max-width: 520px; max-height: 82%; overflow-y: auto; padding: 16px 16px calc(var(--safe-bottom) + 18px); border-radius: 20px 20px 0 0; background: var(--panel-solid); border: 1px solid var(--line); border-bottom: 0; animation: slideup .25s ease-out both; }
+@keyframes slideup { from { transform: translateY(40px); opacity: 0; } }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; }
+.sheet-head h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 24px; }
+.sheet-close { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: none; color: inherit; font-size: 15px; cursor: pointer; }
+.sheet h3 { margin: 18px 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.sheet p.formula { margin: 4px 0 8px; font-size: 13px; color: var(--muted); }
+.sheet table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sheet td, .sheet th { padding: 6px 4px; border-bottom: 1px solid rgba(255,255,255,.06); text-align: right; vertical-align: top; }
+.sheet th { font-size: 11px; font-weight: 600; color: var(--muted); }
+.sheet td:first-child, .sheet th:first-child { text-align: left; }
+.sheet td small { display: block; color: var(--muted); font-size: 11.5px; }
+.sheet tr.cur td { background: rgba(233, 196, 106, .1); }
+.sheet tr.cur td:first-child { box-shadow: inset 3px 0 0 var(--brass); }
+.sheet .k-base { color: #9fd0ff; } .sheet .k-mult, .sheet .k-xmult { color: #ff9c88; } .sheet .k-coins { color: var(--brass); }
+.sheet tr.sum-row td { border-bottom: 0; font-weight: 700; font-size: 16px; }
+.sheet tr.sum-row td:last-child { color: var(--brass); }

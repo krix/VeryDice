@@ -117,3 +117,9 @@ export function comboIndices(values, comboId) {
       return new Set(idx); // Gleichklang: alle
   }
 }
+
+/** Beispiele für die Übersicht (· = beliebig). */
+export const COMBO_EXAMPLE = {
+  five: '4 4 4 4 4', four: '3 3 3 3 ·', bigStraight: '1 2 3 4 5 oder 2 3 4 5 6', parity: 'alle gerade oder alle ungerade, z. B. 1 3 3 5 1',
+  fullHouse: '5 5 5 2 2', smallStraight: '2 3 4 5 ·', three: '6 6 6 · ·', twoPair: '4 4 1 1 ·', pair: '2 2 · · ·', high: 'sonst',
+};
