@@ -23,6 +23,7 @@ export function scoreHand(dice, run, { zonesOff = false } = {}) {
     base: combo.base + level * RUNE_BASE,
     mult: combo.mult + level * RUNE_MULT,
     coins: 0,
+    rerolls: 0,
     addBase(n, src) { this.base += n; steps.push({ src, text: `+${fmt(n)} Grundwert`, kind: 'base' }); },
     addMult(n, src) { this.mult += n; steps.push({ src, text: `+${fmt(n)} Mult`, kind: 'mult' }); },
     timesMult(f, src) { this.mult *= f; steps.push({ src, text: `×${fmt(f)} Mult`, kind: 'xmult' }); },
@@ -41,6 +42,8 @@ export function scoreHand(dice, run, { zonesOff = false } = {}) {
     if (d.material === 'glass' && inCombo.has(i)) { s.timesMult(3, MODS.glass.name); broken.push(i); }
     if (d.sticker === 'x2') s.timesMult(2, MODS.x2.name);
     if (d.sticker === 'gold') s.addCoins(3, MODS.gold.name);
+    if (d.sticker === 'plus') s.addBase(20, MODS.plus.name);
+    if (d.sticker === 'clover') { s.rerolls++; steps.push({ src: MODS.clover.name, text: '+1 Nachwurf', kind: 'coins' }); }
   });
 
   if (!zonesOff) {
@@ -53,7 +56,7 @@ export function scoreHand(dice, run, { zonesOff = false } = {}) {
   for (const id of run.charms) CHARMS[id].onScore?.call(CHARMS[id], s);
 
   const total = Math.round(s.base * s.mult);
-  return { total, base: s.base, mult: s.mult, coins: s.coins, combo, level, values, steps, inCombo, glassAtRisk: broken };
+  return { total, base: s.base, mult: s.mult, coins: s.coins, rerolls: s.rerolls, combo, level, values, steps, inCombo, glassAtRisk: broken };
 }
 
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '').replace('.', ','));

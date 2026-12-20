@@ -5,7 +5,7 @@ import { COMBOS } from './combos.js';
 import { scoreHand } from './scoring.js';
 import { DIE_TYPES } from '../core/dice-types.js';
 import {
-  MODS, MAX_LOAD, GLASS_BREAK, SHOP_DICE,
+  MODS, MAX_LOAD, GLASS_BREAK, SHOP_DICE, NUMBER_STICKER_PRICE, STYLE_BY_ID,
   CHARMS, ZONES, BOSSES, TARGETS, ROUND_NAMES, ROUND_REWARD, DIE_SIDES, DIE_LABEL, DIE_PRICE,
   MAX_CHARMS, MAX_ZONES, MAX_HAND, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, RUNE_PRICE,
 } from './content.js';
@@ -13,15 +13,21 @@ import {
 export const START = { coins: 4, hands: 4, rerolls: 3, handSize: 5, bag: ['d6', 'd6', 'd6', 'd6', 'd6'] };
 
 export class Run {
-  constructor(seed) {
+  /** @param {string} [styleId] Würfelstil = Startdeck mit eigener Regel (siehe STYLES) */
+  constructor(seed, styleId = 'ivory') {
     this.rand = createRng(seed);
+    this.style = STYLE_BY_ID[styleId] ?? STYLE_BY_ID.ivory;
+    const st = this.style;
     this.uid = 1;
+    this.handSize = st.handSize ?? START.handSize;
     this.bag = START.bag.map((type) => this._die(type));
+    while (this.bag.length < this.handSize) this.bag.push(this._die('d6'));
+    if (st.glassDie) this.bag[0].material = 'glass';
     this.charms = [];
     this.zones = Array(MAX_ZONES).fill(null);
+    if (st.zone) this.zones[0] = st.zone;
     this.runes = {};
-    this.coins = START.coins;
-    this.handSize = START.handSize;
+    this.coins = st.coins ?? START.coins;
     this.table = 1;          // 1 … 8
     this.roundIndex = 0;     // 0 klein, 1 groß, 2 Boss
     this.handUpgradeTable = 0;
@@ -47,13 +53,17 @@ export class Run {
   get target() { return TARGETS[this.table - 1][this.roundIndex]; }
   get roundName() { return ROUND_NAMES[this.roundIndex]; }
 
+  /** Würfe der kommenden Runde (Boss und Stil berücksichtigt). */
+  get roundHands() { return Math.min(this.boss?.hands ?? 99, this.style.hands ?? START.hands); }
+  /** Nachwürfe der kommenden Runde. */
+  get roundRerolls() { return (this.boss?.rerolls ?? START.rerolls) + (this.style.rerolls ?? 0); }
+
   /** Startet die aktuelle Runde. */
   startRound() {
-    const boss = this.boss;
     this.round = {
       score: 0,
-      handsLeft: boss?.hands ?? START.hands,
-      rerollsLeft: boss?.rerolls ?? START.rerolls,
+      handsLeft: this.roundHands,
+      rerollsLeft: this.roundRerolls,
       usedReroll: false,
       hand: null,
       history: [],
@@ -114,6 +124,7 @@ export class Run {
     res = { ...res, broken };
     r.score += total;
     r.handsLeft--;
+    r.rerollsLeft += res.rerolls ?? 0;
     this.coins += res.coins;
     r.history.push({ combo: res.combo.name, total });
     this.stats.hands++;
@@ -127,9 +138,9 @@ export class Run {
 
   _win() {
     const r = this.round;
-    const reward = ROUND_REWARD[this.roundIndex];
+    const reward = ROUND_REWARD[this.roundIndex] + (this.style.bonusCoins ?? 0);
     const unused = r.handsLeft;
-    const interest = Math.min(5, Math.floor(this.coins / 5));
+    const interest = Math.min(this.style.interestCap ?? 5, Math.floor(this.coins / 5));
     this.lastReward = { reward, unused, interest, total: reward + unused + interest };
     this.coins += this.lastReward.total;
     const finalRound = this.table === TARGETS.length && this.roundIndex === 2;
@@ -159,7 +170,10 @@ export class Run {
         offers.push({ kind: 'die', id: type, price: DIE_PRICE[type] });
       } else if (roll < 0.62) {
         const id = pick(Object.keys(MODS), this.rand);
-        offers.push({ kind: 'mod', id, price: MODS[id].price });
+        if (id === 'number') {
+          const value = 1 + Math.floor(this.rand() * 6);
+          offers.push({ kind: 'mod', id, value, price: NUMBER_STICKER_PRICE[value] });
+        } else offers.push({ kind: 'mod', id, price: MODS[id].price });
       } else if (roll < 0.85) {
         const combo = pick(COMBOS.filter((c) => c.id !== 'high'), this.rand);
         offers.push({ kind: 'rune', id: combo.id, price: RUNE_PRICE });
@@ -180,7 +194,9 @@ export class Run {
         return { title: `Rune: ${c.name}`, text: `${c.name} +1 Stufe (+15 Grundwert, +1 Mult)`, tag: 'Rune' };
       }
       case 'zone': return { title: ZONES[offer.id].name, text: ZONES[offer.id].text, tag: 'Feld' };
-      case 'mod': return { title: MODS[offer.id].name, text: MODS[offer.id].text, tag: 'Würfel-Mod' };
+      case 'mod':
+        if (offer.id === 'number') return { title: `Aufkleber: ${offer.value}`, text: `Überklebt eine Seite deiner Wahl mit einer ${offer.value}`, tag: 'Aufkleber' };
+        return { title: MODS[offer.id].name, text: MODS[offer.id].text, tag: MODS[offer.id].sticker ? 'Aufkleber' : 'Würfel-Mod' };
     }
   }
 
@@ -209,7 +225,7 @@ export class Run {
       if (!this.canMod(offer.id, die, target?.face)) return false;
       const m = MODS[offer.id];
       if (offer.id === 'number') {
-        const v = target.value;
+        const v = offer.value;
         if (!(v >= 1 && v <= die.sides)) return false;
         die.faces[target.face] = v;
         die.stickers[target.face] = 'number';
