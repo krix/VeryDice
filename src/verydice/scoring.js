@@ -24,12 +24,12 @@ export function scoreHand(dice, run, { zonesOff = false } = {}) {
     mult: combo.mult + level * RUNE_MULT,
     coins: 0,
     rerolls: 0,
-    addBase(n, src) { this.base += n; steps.push({ src, text: `+${fmt(n)} Grundwert`, kind: 'base' }); },
-    addMult(n, src) { this.mult += n; steps.push({ src, text: `+${fmt(n)} Mult`, kind: 'mult' }); },
-    timesMult(f, src) { this.mult *= f; steps.push({ src, text: `×${fmt(f)} Mult`, kind: 'xmult' }); },
+    addBase(n, src) { this.base += n; steps.push({ src, text: `+${fmt(n)} Grundwert`, kind: 'base', base: this.base, mult: this.mult }); },
+    addMult(n, src) { this.mult += n; steps.push({ src, text: `+${fmt(n)} Mult`, kind: 'mult', base: this.base, mult: this.mult }); },
+    timesMult(f, src) { this.mult *= f; steps.push({ src, text: `×${fmt(f)} Mult`, kind: 'xmult', base: this.base, mult: this.mult }); },
     addCoins(n, src) { this.coins += n; steps.push({ src, text: `+${n} Münze${n > 1 ? 'n' : ''}`, kind: 'coins' }); },
   };
-  steps.push({ src: combo.name + (level ? ` (Stufe ${level + 1})` : ''), text: `${s.base} × ${s.mult}`, kind: 'combo' });
+  steps.push({ src: combo.name + (level ? ` (Stufe ${level + 1})` : ''), text: `${s.base} × ${s.mult}`, kind: 'combo', base: s.base, mult: s.mult });
 
   const eyes = scored.reduce((a, d) => a + d.value, 0);
   s.addBase(eyes, 'Augen');
