@@ -117,8 +117,8 @@ console.log('✓ Ablauf');
 console.log('✓ Mods');
 
 // ── Bot spielt komplette Runs ─────────────────────────────────
-function botRun(seed) {
-  const run = new Run(seed);
+function botRun(seed, style = 'ivory') {
+  const run = new Run(seed, style);
   const rnd = run.rand;
   // gemessene Trefferquote der gezinkten Seite je Stufe (siehe Regelwerk)
   const LOAD_HIT = [1 / 6, 0.248, 0.333, 0.369];
@@ -137,8 +137,8 @@ function botRun(seed) {
     if (run.phase === 'intro') run.startRound();
     if (run.phase === 'play') {
       let res = run.round.hand.map(roll);
-      // einfache Strategie: häufigsten Wert behalten, Rest nachwerfen (max. 1 Nachwurf pro Wurf)
-      if (run.canReroll() && run.preview(res).combo.mult < 4) {
+      // einfache Strategie: häufigsten Wert behalten, Rest nachwerfen; Nachwürfe gleichmäßig auf die Würfe verteilen
+      for (let n = 0; run.canReroll() && run.preview(res).combo.mult < 4 && (n === 0 || run.round.rerollsLeft >= run.round.handsLeft); n++) {
         const counts = {};
         res.forEach((x) => { counts[x.value] = (counts[x.value] || 0) + 1; });
         const keep = +Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0] - a[0])[0][0];
@@ -182,3 +182,26 @@ results.forEach((r) => byTable[Math.floor(r.reached)]++);
 console.log(`\nBot (${N} Runs): erreichter Tisch`);
 for (let t = 1; t <= 8; t++) console.log(`  Tisch ${t}: ${'█'.repeat(Math.round((byTable[t] / N) * 60))} ${((100 * byTable[t]) / N).toFixed(1)} %`);
 console.log(`  Gewonnen: ${((100 * results.filter((r) => r.won).length) / N).toFixed(1)} %`);
+
+// ── Würfelstile mit eigener Regel ──
+{
+  const ruby = new Run(1, 'ruby');
+  assert.equal(ruby.handSize, 6); assert.equal(ruby.bag.length >= 6, true);
+  ruby.startRound(); assert.equal(ruby.round.handsLeft, 3); assert.equal(ruby.round.hand.length, 6);
+  const brass = new Run(1, 'brass'); assert.equal(brass.coins, 10);
+  const obs = new Run(1, 'obsidian'); obs.startRound(); assert.equal(obs.round.rerollsLeft, 4);
+  const sap = new Run(1, 'sapphire');
+  assert.ok(sap.bag.some((d) => d.material === 'glass')); assert.equal(sap.zones[0], 'crystal');
+  const ivory = new Run(1); assert.equal(ivory.style.id, 'ivory');
+  const jade = new Run(1, 'jade'), base = new Run(1);
+  for (const r of [jade, base]) { r.startRound(); r.round.score = r.target; r._win(); }
+  assert.equal(jade.coins - base.coins, 1);
+  console.log('✓ Stile');
+}
+if (!process.env.NOSTYLES) {
+  console.log('\nBot je Stil (1000 Runs): gewonnen');
+  for (const st of ['ivory', 'jade', 'obsidian', 'brass', 'sapphire', 'ruby']) {
+    const rs = Array.from({ length: 1000 }, (_, i) => botRun(5000 + i, st));
+    console.log(`  ${st.padEnd(9)} ${((100 * rs.filter((r) => r.won).length) / 1000).toFixed(1)} %  Ø Tisch ${(rs.reduce((a, r) => a + r.reached, 0) / 1000).toFixed(2)}`);
+  }
+}

@@ -141,3 +141,8 @@
 .popover.styles button:disabled { opacity: .5; cursor: default; }
 /* Palette und Ton bleiben auch über Laden und Rundenstart erreichbar */
 .top .actions { position: relative; z-index: 9; }
+
+.popover.styles .hint { margin: 0 8px 6px; font-size: 12px; color: var(--muted); max-width: 230px; }
+.popover.styles button.active span:last-child::after { content: 'im aktuellen Run'; font-size: 10px; color: var(--accent, #e9c46a); letter-spacing: .05em; }
+.panel .style-box { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: rgba(140, 200, 255, .08); border: 1px solid rgba(140, 200, 255, .3); color: #cfe6ff; }
+.panel .style-box b { display: block; color: #9fd0ff; margin-bottom: 2px; }

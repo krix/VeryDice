@@ -175,3 +175,17 @@ export const STICKER_STYLE = {
 
 /** Preis eines Zahl-Aufklebers je nach Zahl (eine 6 ist begehrter als eine 1). */
 export const NUMBER_STICKER_PRICE = [0, 1, 1, 2, 2, 3, 4];
+
+/**
+ * Würfelstile = Startdecks: jeder Stil hat eine eigene Regel für den ganzen Run.
+ * unlock: null = von Anfang an offen, sonst durch Fortschritt über alle Runs.
+ */
+export const STYLES = [
+  { id: 'ivory', name: 'Elfenbein', rule: 'Ausgewogen, keine Besonderheit', unlock: null },
+  { id: 'jade', name: 'Jade', rule: '+1 Münze nach jeder gewonnenen Runde, Zinsen höchstens 2', unlock: null, bonusCoins: 1, interestCap: 2 },
+  { id: 'obsidian', name: 'Obsidian', rule: '+1 Nachwurf in jeder Runde', unlock: { table: 2, text: 'Erreiche Tisch 2' }, rerolls: 1 },
+  { id: 'brass', name: 'Messing', rule: 'Start mit 10 Münzen, Zinsen höchstens 3', unlock: { table: 4, text: 'Erreiche Tisch 4' }, coins: 10, interestCap: 3 },
+  { id: 'sapphire', name: 'Saphirglas', rule: 'Start mit einem Glaswürfel und einem Kristallfeld', unlock: { table: 6, text: 'Erreiche Tisch 6' }, glassDie: true, zone: 'crystal' },
+  { id: 'ruby', name: 'Rubinkristall', rule: '6 Würfel pro Hand und +2 Nachwürfe, aber nur 3 Würfe pro Runde', unlock: { wins: 1, text: 'Gewinne einen Run' }, handSize: 6, hands: 3, rerolls: 2 },
+];
+export const STYLE_BY_ID = Object.fromEntries(STYLES.map((s) => [s.id, s]));

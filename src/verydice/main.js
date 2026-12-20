@@ -10,7 +10,7 @@ import { Run } from './run.js';
 import { TableView } from './tableView.js';
 import { spawnItem, dieSummary } from './dieLook.js';
 import { BagPreview } from './bagPreview.js';
-import { CHARMS, ZONES, MODS, STICKER_STYLE, DIE_LABEL, MAX_CHARMS, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, TARGETS, ROUND_NAMES } from './content.js';
+import { CHARMS, ZONES, MODS, STICKER_STYLE, DIE_LABEL, MAX_CHARMS, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, TARGETS, ROUND_NAMES, STYLES, STYLE_BY_ID } from './content.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,12 +27,13 @@ async function start() {
   const physics = new PhysicsWorld();
   const audio = new DiceAudio();
   const progress = loadProgress();
-  let theme = THEMES.find((t) => t.id === localStorageGet('vd-style') && isUnlocked(t.id, progress)) ?? THEMES[0];
+  const chosenTheme = () => THEMES.find((t) => t.id === localStorageGet('vd-style') && isUnlocked(t.id, progress)) ?? THEMES[0];
+  let theme = chosenTheme();
   const roller = new DiceRoller({ physics, stage, audio, theme, seed });
   const preview = new BagPreview();
   const table = new TableView(stage);
 
-  let run = new Run(seed);
+  let run = new Run(seed, theme.id);
   let state = 'ready';     // ready | rolling | settled | scoring | menu
   let onTable = [];        // { die, hd, held, result }
 
@@ -261,9 +262,10 @@ async function start() {
     if (run.phase === 'intro') {
       const boss = run.boss;
       p.innerHTML = `<h2>Tisch ${run.table} · ${esc(run.roundName)}</h2>
-        <p>Erreiche mit ${boss?.hands ?? 4} Würfen mindestens</p>
+        <p>Erreiche mit ${run.roundHands} Würfen mindestens</p>
         <div class="big">${run.target.toLocaleString('de-DE')}</div>
-        <p>Punkte. Du hast ${boss?.rerolls ?? 3} Nachwürfe für die ganze Runde.</p>
+        <p>Punkte. Du hast ${run.roundRerolls} Nachwürfe für die ganze Runde.</p>
+        ${run.style.id !== 'ivory' ? `<div class="style-box"><b>Stil: ${esc(run.style.name)}</b>${esc(run.style.rule)}</div>` : ''}
         ${boss ? `<div class="boss-box"><b>Boss: ${esc(boss.name)}</b>${esc(boss.text)}</div>` : ''}
         <h3>Dein Beutel</h3><div class="bag-tiles" id="introBag"></div>`;
       preview.show(p.querySelector('#introBag'), run.bag.map((d) => ({ die: d, caption: modCaption(d) })), theme);
@@ -293,12 +295,7 @@ async function start() {
       p.innerHTML = `<h2>${won ? 'Gewonnen!' : 'Der Run ist vorbei'}</h2>
         <p>${won ? 'Du hast alle 8 Tische bezwungen.' : `Erreicht: Tisch ${run.table}, ${esc(run.roundName)} (${run.round.score.toLocaleString('de-DE')} von ${run.target.toLocaleString('de-DE')}).`}</p>
         <div class="lines"><span>Bester Wurf</span><span>${run.stats.best.toLocaleString('de-DE')}</span><span>Würfe gesamt</span><span>${run.stats.hands}</span></div>`;
-      p.appendChild(btn('Neuer Run', () => {
-        run = new Run();
-        physics.setTilt(0, 0);
-        roller.clear(); onTable = []; table.setHeld([]);
-        drawZones(); refreshHud(); showOverlay();
-      }));
+      p.appendChild(btn('Neuer Run', () => newRun(undefined)));
     }
   }
 
@@ -435,30 +432,45 @@ async function start() {
     if (win) progress.wins++;
     saveProgress(progress);
     const fresh = STYLES.filter((st) => isUnlocked(st.id, progress) && !before.includes(st.id));
-    if (fresh.length) info('Neuer Würfelstil!', `${THEMES.find((t) => t.id === fresh[0].id).name} ist freigeschaltet. Tippe oben auf die Palette.`);
+    if (fresh.length) info('Neuer Würfelstil!', `${fresh[0].name} ist freigeschaltet: ${fresh[0].rule}. Tippe oben auf die Palette.`);
     renderStyles();
   }
 
   // Stilauswahl (Palette oben rechts)
-  const STYLE_NAMES = { ivory: 'Elfenbein', jade: 'Jade', obsidian: 'Obsidian', brass: 'Messing', sapphire: 'Saphirglas', ruby: 'Rubinkristall' };
+  // Ein Run gilt als „frisch“, solange am ersten Tisch noch nichts passiert ist: dann wechselt der Stil sofort.
+  const freshRun = () => run.table === 1 && run.roundIndex === 0 && run.phase === 'intro' && run.stats.hands === 0;
+  // Neuer Run im gewählten Stil (falls freigeschaltet)
+  function newRun(runSeed = seed) {
+    theme = chosenTheme();
+    roller.setTheme(theme);
+    run = new Run(runSeed, theme.id);
+    physics.setTilt(0, 0);
+    roller.clear(); onTable = []; table.setHeld([]);
+    drawZones(); refreshHud(); showOverlay(); renderStyles();
+    requestRender();
+  }
+
   function renderStyles() {
     const pop = $('styles');
-    pop.innerHTML = '<h4>Würfelstil</h4>';
+    pop.innerHTML = `<h4>Würfelstil</h4><p class="hint">${freshRun() ? 'Jeder Stil bringt eine eigene Regel mit.' : 'Ein Wechsel gilt ab dem nächsten Run.'}</p>`;
     for (const st of STYLES) {
       const t = THEMES.find((x) => x.id === st.id);
       const open = isUnlocked(st.id, progress);
       const b = document.createElement('button');
       b.disabled = !open;
-      if (t === theme) b.classList.add('sel');
-      b.innerHTML = `<span class="swatch" style="background:${t.body};color:${t.ink}">6</span><span>${STYLE_NAMES[st.id]}${open ? '' : `<small>🔒 ${esc(st.unlock.text)}</small>`}</span>`;
+      if (st.id === (localStorageGet('vd-style') ?? run.style.id)) b.classList.add('sel');
+      if (st.id === run.style.id) b.classList.add('active');
+      b.innerHTML = `<span class="swatch" style="background:${t.body};color:${t.ink}">6</span><span>${esc(st.name)}<small>${open ? esc(st.rule) : `🔒 ${esc(st.unlock.text)}`}</small></span>`;
       b.addEventListener('click', () => {
-        theme = t;
-        roller.setTheme(t);
         localStorageSet('vd-style', t.id);
         pop.hidden = true;
+        // Aussehen und Regel gehören zusammen: mitten im Run bleibt beides bis zum nächsten Run.
+        if (freshRun() && st.id !== run.style.id) {
+          newRun();
+        } else if (st.id !== run.style.id) {
+          info(`${st.name} gewählt`, 'Aussehen und Regel gelten ab dem nächsten Run.');
+        }
         renderStyles();
-        if (!$('overlay').hidden && run.phase === 'shop') renderShop($('panel'), (label, fn) => { const x = document.createElement('button'); x.className = 'primary'; x.textContent = label; x.addEventListener('click', fn); return x; });
-        requestRender();
       });
       pop.appendChild(b);
     }
@@ -579,20 +591,12 @@ function modCaption(d) {
 
 // ── Würfelstile und Freischalten ──────────────────────────────────
 // Fortschritt über alle Runs: bester erreichter Tisch und gewonnene Runs.
-const STYLES = [
-  { id: 'ivory', unlock: null },
-  { id: 'jade', unlock: null },
-  { id: 'obsidian', unlock: { table: 2, text: 'Erreiche Tisch 2' } },
-  { id: 'brass', unlock: { table: 4, text: 'Erreiche Tisch 4' } },
-  { id: 'sapphire', unlock: { table: 6, text: 'Erreiche Tisch 6' } },
-  { id: 'ruby', unlock: { wins: 1, text: 'Gewinne einen Run' } },
-];
 function loadProgress() {
   try { return { bestTable: 1, wins: 0, ...JSON.parse(localStorage.getItem('vd-progress') || '{}') }; } catch { return { bestTable: 1, wins: 0 }; }
 }
 function saveProgress(p) { localStorageSet('vd-progress', JSON.stringify(p)); }
 function isUnlocked(id, p) {
-  const st = STYLES.find((s) => s.id === id);
+  const st = STYLE_BY_ID[id];
   if (!st) return false;
   const u = st.unlock;
   return !u || (u.table && p.bestTable >= u.table) || (u.wins && p.wins >= u.wins);
