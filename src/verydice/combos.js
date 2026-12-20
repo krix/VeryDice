@@ -77,3 +77,43 @@ export function resolveJokers(dice) {
   tryAll(0);
   return best.vals;
 }
+
+/**
+ * Welche Würfel bilden die Kombination? (für Glas, Gravur und Ähnliches)
+ * @returns {Set<number>} Indizes in `values`
+ */
+export function comboIndices(values, comboId) {
+  const idx = values.map((v, i) => i);
+  const byValue = new Map();
+  values.forEach((v, i) => { if (!byValue.has(v)) byValue.set(v, []); byValue.get(v).push(i); });
+  // Gruppen gleicher Zahlen, größte zuerst, bei Gleichstand die höhere Zahl
+  const groups = [...byValue.entries()].sort((a, b) => b[1].length - a[1].length || b[0] - a[0]).map((e) => e[1]);
+  switch (comboId) {
+    case 'five': case 'four': case 'three': case 'pair':
+      return new Set(groups[0]);
+    case 'twoPair': {
+      const pairs = groups.filter((g) => g.length >= 2);
+      return new Set([...pairs[0], ...pairs[1]]);
+    }
+    case 'fullHouse': {
+      const three = groups.find((g) => g.length >= 3);
+      const two = groups.find((g) => g !== three && g.length >= 2);
+      return new Set([...three, ...two]);
+    }
+    case 'smallStraight': case 'bigStraight': {
+      const { runTop } = analyze(values);
+      const len = comboId === 'bigStraight' ? 5 : 4;
+      // längste Folge, die bei runTop endet – je Zahl ein Würfel
+      const out = new Set();
+      for (let v = runTop; out.size < len && byValue.has(v); v--) out.add(byValue.get(v)[0]);
+      return out;
+    }
+    case 'high': {
+      let best = 0;
+      values.forEach((v, i) => { if (v > values[best]) best = i; });
+      return new Set([best]);
+    }
+    default:
+      return new Set(idx); // Gleichklang: alle
+  }
+}

@@ -3,7 +3,9 @@
 import { createRng } from '../core/rng.js';
 import { COMBOS } from './combos.js';
 import { scoreHand } from './scoring.js';
+import { DIE_TYPES } from '../core/dice-types.js';
 import {
+  MODS, MAX_LOAD, GLASS_BREAK, SHOP_DICE,
   CHARMS, ZONES, BOSSES, TARGETS, ROUND_NAMES, ROUND_REWARD, DIE_SIDES, DIE_LABEL, DIE_PRICE,
   MAX_CHARMS, MAX_ZONES, MAX_HAND, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, RUNE_PRICE,
 } from './content.js';
@@ -30,7 +32,16 @@ export class Run {
     this.stats = { hands: 0, best: 0 };
   }
 
-  _die(type) { return { uid: this.uid++, type, sides: DIE_SIDES[type] }; }
+  _die(type) {
+    return {
+      uid: this.uid++, type, sides: DIE_SIDES[type],
+      faces: [...DIE_TYPES[type].faceValue], // Zahl je Seite (Index wie in der Engine)
+      stickers: {},                          // Seite → 'number' | 'x2' | 'gold' | 'star'
+      load: null,                            // { face, level } – gezinkte Seite kommt öfter oben
+      material: null,                        // 'lead' | 'rubber' | 'glass'
+      engraved: false,
+    };
+  }
 
   get boss() { return this.roundIndex === 2 ? BOSSES[this.bossOrder[(this.table - 1) % this.bossOrder.length]] : null; }
   get target() { return TARGETS[this.table - 1][this.roundIndex]; }
@@ -90,6 +101,17 @@ export class Run {
       total *= 2;
       res = { ...res, steps: [...res.steps, { src: CHARMS.echo.name, text: 'zählt doppelt', kind: 'xmult' }] };
     }
+    // Glas kann zerbrechen
+    const broken = [];
+    for (const i of res.glassAtRisk ?? []) {
+      if (this.rand() < GLASS_BREAK) {
+        const uid = results[i].uid;
+        const k = this.bag.findIndex((d) => d.uid === uid);
+        // zerbrochenes Glas: übrig bleibt ein einfacher Würfel ohne Mods
+        if (k >= 0) { broken.push(this.bag[k]); this.bag[k] = { ...this._die(this.bag[k].type), uid }; this.uid--; }
+      }
+    }
+    res = { ...res, broken };
     r.score += total;
     r.handsLeft--;
     this.coins += res.coins;
@@ -132,10 +154,13 @@ export class Run {
     }
     for (let i = 0; i < 2; i++) {
       const roll = this.rand();
-      if (roll < 0.45) {
-        const type = pick(Object.keys(DIE_SIDES), this.rand);
+      if (roll < 0.25) {
+        const type = pick(SHOP_DICE, this.rand);
         offers.push({ kind: 'die', id: type, price: DIE_PRICE[type] });
-      } else if (roll < 0.8) {
+      } else if (roll < 0.62) {
+        const id = pick(Object.keys(MODS), this.rand);
+        offers.push({ kind: 'mod', id, price: MODS[id].price });
+      } else if (roll < 0.85) {
         const combo = pick(COMBOS.filter((c) => c.id !== 'high'), this.rand);
         offers.push({ kind: 'rune', id: combo.id, price: RUNE_PRICE });
       } else {
@@ -155,6 +180,7 @@ export class Run {
         return { title: `Rune: ${c.name}`, text: `${c.name} +1 Stufe (+15 Grundwert, +1 Mult)`, tag: 'Rune' };
       }
       case 'zone': return { title: ZONES[offer.id].name, text: ZONES[offer.id].text, tag: 'Feld' };
+      case 'mod': return { title: MODS[offer.id].name, text: MODS[offer.id].text, tag: 'Würfel-Mod' };
     }
   }
 
@@ -165,8 +191,33 @@ export class Run {
     return true;
   }
 
-  buy(offer) {
+  /** Darf dieser Mod auf diesen Würfel (und diese Seite)? */
+  canMod(modId, die, face) {
+    const m = MODS[modId];
+    if (!die) return false;
+    if (m.material && die.material) return false;
+    if (modId === 'engrave' && die.engraved) return false;
+    if (modId === 'load' && die.load && (die.load.face !== face || die.load.level >= MAX_LOAD)) return false;
+    if (m.target !== 'die' && (face == null || face < 0 || face >= die.faces.length)) return false;
+    return true;
+  }
+
+  buy(offer, target) {
     if (!this.canBuy(offer)) return false;
+    if (offer.kind === 'mod') {
+      const die = this.bag.find((d) => d.uid === target?.uid);
+      if (!this.canMod(offer.id, die, target?.face)) return false;
+      const m = MODS[offer.id];
+      if (offer.id === 'number') {
+        const v = target.value;
+        if (!(v >= 1 && v <= die.sides)) return false;
+        die.faces[target.face] = v;
+        die.stickers[target.face] = 'number';
+      } else if (m.sticker) die.stickers[target.face] = offer.id;
+      else if (offer.id === 'load') die.load = { face: target.face, level: (die.load?.level ?? 0) + 1 };
+      else if (m.material) die.material = offer.id;
+      else if (offer.id === 'engrave') die.engraved = true;
+    }
     this.coins -= offer.price;
     offer.sold = true;
     if (offer.kind === 'charm') this.charms.push(offer.id);

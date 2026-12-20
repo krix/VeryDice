@@ -91,9 +91,13 @@ export class DiceRoller extends EventTarget {
     this.rolling = false;
   }
 
-  _spawn(type, t) {
-    const id = this.physics.addDie(type, t, roundnessFor(type, this.cut));
-    const mesh = new THREE.Mesh(geometryFor(type, this.cut), dieMaterial(type, this.theme));
+  /**
+   * @param {object} [extra] { theme, physics, decorate(mesh) } – per-die look and physics
+   *   (e.g. a different material or a loaded die), see PhysicsWorld.addDie
+   */
+  _spawn(type, t, extra = null) {
+    const id = this.physics.addDie(type, t, roundnessFor(type, this.cut), extra?.physics);
+    const mesh = new THREE.Mesh(geometryFor(type, this.cut), dieMaterial(type, extra?.theme ?? this.theme));
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     this.stage.diceGroup.add(mesh);
@@ -102,8 +106,9 @@ export class DiceRoller extends EventTarget {
     mesh.position.copy(p);
     mesh.quaternion.copy(q);
     mesh.userData.dieId = id;
-    const die = { id, type, mesh, prevP: p.clone(), prevQ: q.clone(), curP: p, curQ: q, result: null };
+    const die = { id, type, mesh, extra, prevP: p.clone(), prevQ: q.clone(), curP: p, curQ: q, result: null };
     this._decorate(die);
+    extra?.decorate?.(mesh);
     this.dice.push(die);
     this.tracker.track(id, type);
     this.idleFrames = 0;
@@ -138,9 +143,9 @@ export class DiceRoller extends EventTarget {
    * @param {string[]} typeIds e.g. ['d6', 'd6', 'd20']
    * @param {object} [opts] { gesture }
    */
-  throwList(typeIds, { gesture } = {}) {
+  throwList(items, { gesture } = {}) {
     this.clear();
-    return this._throwTypes(typeIds.map((id) => DIE_TYPES[id]), gesture);
+    return this._throwTypes(items.map((it) => (typeof it === 'string' ? { type: DIE_TYPES[it] } : { ...it, type: DIE_TYPES[it.type] })), gesture);
   }
 
   /**
@@ -149,7 +154,7 @@ export class DiceRoller extends EventTarget {
    * @returns {object[]} the new dice, in the same order as `dice`
    */
   rethrow(dice, { gesture } = {}) {
-    const types = dice.map((d) => d.type);
+    const items = dice.map((d) => ({ ...d.extra, type: d.type }));
     for (const d of dice) {
       this.physics.removeDie(d.id);
       this.tracker.untrack(d.id);
@@ -157,17 +162,18 @@ export class DiceRoller extends EventTarget {
       this.dice.splice(this.dice.indexOf(d), 1);
     }
     for (const d of this.dice) this.physics.setFrozen(d.id, true);
-    return this._throwTypes(types, gesture);
+    return this._throwTypes(items, gesture);
   }
 
-  _throwTypes(types, gesture) {
-    if (!types.length) return [];
-    const throws = makeThrow(types.map((t) => t.size), this.physics.tray, this.rand, gesture);
-    const spawned = types.map((type, i) => this._spawn(type, throws[i]));
+  /** @param {Array<{type, theme?, physics?, decorate?}>} items */
+  _throwTypes(items, gesture) {
+    if (!items.length) return [];
+    const throws = makeThrow(items.map((it) => it.type.size), this.physics.tray, this.rand, gesture);
+    const spawned = items.map((it, i) => this._spawn(it.type, throws[i], it));
     this.rolling = true;
     this.thrown = true;
     this.modifier = 0;
-    this.dispatchEvent(new CustomEvent('rollstart', { detail: { count: types.length } }));
+    this.dispatchEvent(new CustomEvent('rollstart', { detail: { count: items.length } }));
     return spawned;
   }
 

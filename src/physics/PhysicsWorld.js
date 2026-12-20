@@ -73,7 +73,13 @@ export class PhysicsWorld {
    * Adds a die. The collision shape is the exact Minkowski sum of a shrunken
    * polyhedron and a sphere – i.e. exactly the rounded shape that is rendered.
    */
-  addDie(type, { position, rotation, linvel, angvel } = {}, roundness = type.roundness) {
+  /**
+   * @param {object} [mods] optional changes for this die:
+   *   { densityFactor, friction, restitution } different material,
+   *   { load: { normal:[x,y,z], frac } } extra weight (fraction of the die's mass) behind the face
+   *   with this outward normal – the opposite face then comes up more often ("loaded die").
+   */
+  addDie(type, { position, rotation, linvel, angvel } = {}, roundness = type.roundness, mods = null) {
     const id = this.nextId++;
     // No CCD needed: at 960 Hz even a fast die (2 m/s) only moves 2 mm per step –
     // a tenth of its size. CCD would only cost computing time.
@@ -85,7 +91,18 @@ export class PhysicsWorld {
     if (linvel) bodyDesc.setLinvel(linvel.x, linvel.y, linvel.z);
     if (angvel) bodyDesc.setAngvel(angvel);
     const body = this.world.createRigidBody(bodyDesc);
-    const collider = this.world.createCollider(this._dieCollider(type, roundness), body);
+    const desc = this._dieCollider(type, roundness);
+    if (mods?.densityFactor) desc.setDensity(MATERIALS.die.density * mods.densityFactor);
+    if (mods?.friction != null) desc.setFriction(mods.friction);
+    if (mods?.restitution != null) desc.setRestitution(mods.restitution);
+    const collider = this.world.createCollider(desc, body);
+    if (mods?.load?.frac) {
+      // point mass at 65 % of the way from the center to the face plane
+      const f = mods.load;
+      const o = 0.65 * f.dist;
+      body.setAdditionalMassProperties(body.mass() * f.frac, { x: f.normal[0] * o, y: f.normal[1] * o, z: f.normal[2] * o },
+        { x: 1e-4, y: 1e-4, z: 1e-4 }, { x: 0, y: 0, z: 0, w: 1 }, true);
+    }
     this.colliderKind.set(collider.handle, 'die');
     this.colliderDie.set(collider.handle, id);
     this.dice.set(id, { body, collider, type });

@@ -5,6 +5,8 @@
 export const DIE_SIDES = { d4: 4, d6: 6, d8: 8, d10: 10, d12: 12, d20: 20 };
 export const DIE_LABEL = { d4: 'D4', d6: 'D6', d8: 'D8', d10: 'D10', d12: 'D12', d20: 'D20' };
 export const DIE_PRICE = { d4: 4, d6: 4, d8: 2, d10: 3, d12: 3, d20: 4 };
+/** Würfeltypen, die der Laden anbietet. */
+export const SHOP_DICE = ['d6']; // Entscheidung 19.12.: nur D6, Tiefe kommt über Mods
 
 /** Punkteschwellen je Tisch: [klein, groß, Boss] – Faktor 1,6 pro Tisch. */
 export const TARGETS = [
@@ -34,7 +36,7 @@ export const CHARMS = {
     onScore(s) { const n = Math.floor(s.run.coins / 3); if (n) s.addMult(n, this.name); },
   },
   twins: {
-    name: 'Zwillinge', text: 'Pasch und Zwei Paare: Multiplikator ×2', price: 6, rarity: 2,
+    name: 'Zwillinge', text: 'Pasch und Zwei Paare: Multiplikator ×2', price: 5, rarity: 2,
     onScore(s) { if (s.combo.id === 'pair' || s.combo.id === 'twoPair') s.timesMult(2, this.name); },
   },
   stairs: {
@@ -45,9 +47,9 @@ export const CHARMS = {
     name: 'Magnet', text: 'Würfel, die sich beim Liegenbleiben berühren: je +15 Grundwert', price: 6, rarity: 2,
     onScore(s) { const n = s.dice.filter((d) => d.touching).length; if (n) s.addBase(15 * n, this.name); },
   },
-  giant: {
-    name: 'Riese', text: 'D20 zählen ihre Augen doppelt', price: 5, rarity: 2,
-    onScore(s) { const sum = s.dice.filter((d) => d.type === 'd20').reduce((a, d) => a + d.value, 0); if (sum) s.addBase(sum, this.name); },
+  forger: {
+    name: 'Fälscher', text: 'Zeigt ein gezinkter Würfel seine gezinkte Zahl: je +4 Multiplikator', price: 5, rarity: 2,
+    onScore(s) { const n = s.dice.filter((d) => d.loadHit).length; if (n) s.addMult(4 * n, this.name); },
   },
   miser: {
     name: 'Geizhals', text: 'Multiplikator ×2, wenn du in dieser Runde nicht nachgeworfen hast', price: 7, rarity: 3,
@@ -57,11 +59,11 @@ export const CHARMS = {
     name: 'Echo', text: 'Der letzte Wurf jeder Runde wird zweimal gewertet', price: 8, rarity: 3,
     // Wirkung steckt in run.js (scoreHand)
   },
-  king: {
-    name: 'Würfelkönig', text: 'Multiplikator ×1,5 für jeden Würfeltyp in der Hand ab dem zweiten', price: 10, rarity: 4,
+  workshop: {
+    name: 'Werkstatt', text: 'Multiplikator ×1,5 für jeden veränderten Würfel in der Hand', price: 10, rarity: 4,
     onScore(s) {
-      const types = new Set(s.dice.map((d) => d.type)).size;
-      if (types > 1) s.timesMult(1.5 ** (types - 1), this.name);
+      const n = s.dice.filter((d) => d.modded).length;
+      if (n) s.timesMult(1.5 ** n, this.name);
     },
   },
   thin: {
@@ -122,3 +124,45 @@ export const MAX_HAND = 7;
 export const HAND_UPGRADE_PRICE = 10;
 export const REMOVE_DIE_PRICE = 3;
 export const RUNE_PRICE = 3;
+
+/**
+ * Würfel-Mods: verändern einen einzelnen Würfel im Beutel dauerhaft.
+ * target: 'die' (nur Würfel wählen), 'face' (Würfel + Seite), 'faceValue' (Würfel + Seite + neue Zahl)
+ */
+export const MODS = {
+  number: { name: 'Aufkleber: Zahl', text: 'Eine Seite zeigt dauerhaft eine andere Zahl', price: 2, target: 'faceValue', sticker: true },
+  x2: { name: 'Aufkleber: ×2', text: 'Liegt diese Seite oben: Multiplikator ×2', price: 5, target: 'face', sticker: true },
+  gold: { name: 'Aufkleber: Gold', text: 'Liegt diese Seite oben: +3 Münzen', price: 3, target: 'face', sticker: true },
+  star: { name: 'Aufkleber: Stern', text: 'Liegt diese Seite oben: Joker wie ein schiefer Würfel', price: 5, target: 'face', sticker: true },
+  load: { name: 'Zinken', text: 'Gewicht im Würfel: die gewählte Zahl kommt öfter oben (bis Stufe 3)', price: 3, target: 'face' },
+  lead: { name: 'Blei', text: 'Schwer, rollt kaum weiter und bleibt nah am Wurfpunkt', price: 3, target: 'die', material: true },
+  rubber: { name: 'Gummi', text: 'Springt wild – gut für Felder und den Magneten', price: 3, target: 'die', material: true },
+  glass: { name: 'Glas', text: 'Teil der Kombination: Multiplikator ×3, zerbricht aber mit 1 zu 4 und wird wieder ein einfacher D6', price: 5, target: 'die', material: true },
+  engrave: { name: 'Gravur', text: 'Teil der Kombination: +5 Grundwert', price: 2, target: 'die' },
+};
+
+/** Zinken: Zusatzgewicht als Anteil der Würfelmasse je Stufe (gemessen: 24,8 / 33,3 / 36,9 % statt 16,7 %). */
+export const LOAD_MASS = [0, 0.3, 0.6, 1.0];
+export const MAX_LOAD = 3;
+export const GLASS_BREAK = 0.25;
+
+/** Physik der Materialien (Faktoren auf Dichte, Werte für Reibung und Sprungkraft). */
+export const MATERIAL_PHYSICS = {
+  lead: { densityFactor: 3, restitution: 0.18, friction: 0.6 },
+  rubber: { densityFactor: 0.9, restitution: 0.82, friction: 0.9 },
+  glass: { densityFactor: 2.1, restitution: 0.5, friction: 0.3 },
+};
+
+/** Aussehen der Materialien (Themes für die Engine). */
+export const MATERIAL_THEMES = {
+  lead: { id: 'vd-lead', name: 'Blei', body: '#6b7079', ink: '#f2f2f2', kind: 'metal', rough: 0.5 },
+  rubber: { id: 'vd-rubber', name: 'Gummi', body: '#c7372f', ink: '#fff4e8', kind: 'resin', rough: 0.85 },
+  glass: { id: 'vd-glass', name: 'Glas', body: '#7fd3ff', ink: '#ffffff', kind: 'glass' },
+};
+
+export const STICKER_STYLE = {
+  number: { bg: '#fff6dc', fg: '#2a2116' },
+  x2: { bg: '#ff8a5c', fg: '#2a1206', label: '×2' },
+  gold: { bg: '#f2c94c', fg: '#3a2a05', label: '●' },
+  star: { bg: '#d59bff', fg: '#2a0f3a', label: '★' },
+};
