@@ -29,6 +29,52 @@ export function spawnItem(die) {
 export function decorateDie(mesh, die) {
   const type = DIE_TYPES[die.type];
   for (const [face, kind] of Object.entries(die.stickers)) mesh.add(stickerMesh(type, Number(face), kind, die.faces[face], die.uid));
+  if (die.engraved) type.faces.forEach((_, i) => mesh.add(engravingMesh(type, i)));
+}
+
+// Gravur: eingelegte Goldornamente am Rand jeder Seite, damit man sie von allen Seiten sieht.
+let engraveMat = null;
+function engravingMesh(type, faceIndex) {
+  if (!framesCache.has(type.id)) framesCache.set(type.id, faceFrames(type));
+  const fr = framesCache.get(type.id)[faceIndex];
+  const f = type.faces[faceIndex];
+  const s = fr.Rf * fr.inr * type.size * 1.72;
+  engraveMat ??= new THREE.MeshPhysicalMaterial({
+    map: engravingTexture(), transparent: true, alphaTest: 0.05, metalness: 0.9, roughness: 0.28,
+    clearcoat: 0.6, polygonOffset: true, polygonOffsetFactor: -2,
+  });
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(s, s), engraveMat);
+  plane.position.z = 0.008;
+  const holder = new THREE.Group();
+  const n = new THREE.Vector3(...f.normal);
+  holder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(...fr.right), new THREE.Vector3(...fr.up), n));
+  holder.position.copy(new THREE.Vector3(...f.center).multiplyScalar(type.size));
+  holder.add(plane);
+  return holder;
+}
+
+function engravingTexture() {
+  const S = 512;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d');
+  const gold = g.createLinearGradient(0, 0, S, S);
+  gold.addColorStop(0, '#fff1b8'); gold.addColorStop(0.45, '#e2b347'); gold.addColorStop(1, '#a8741c');
+  g.strokeStyle = gold; g.fillStyle = gold; g.lineCap = 'round';
+  // doppelter Rahmen
+  g.lineWidth = S * 0.022;
+  g.beginPath(); g.roundRect(S * 0.05, S * 0.05, S * 0.9, S * 0.9, S * 0.1); g.stroke();
+  g.lineWidth = S * 0.01;
+  g.beginPath(); g.roundRect(S * 0.095, S * 0.095, S * 0.81, S * 0.81, S * 0.07); g.stroke();
+  // Runen-Raute in der Mitte jeder Kante
+  const rune = (x, y, r) => {
+    g.beginPath(); g.moveTo(x, y - r); g.lineTo(x + r, y); g.lineTo(x, y + r); g.lineTo(x - r, y); g.closePath(); g.fill();
+  };
+  for (const [x, y] of [[0.5, 0.072], [0.5, 0.928], [0.072, 0.5], [0.928, 0.5]]) rune(S * x, S * y, S * 0.038);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
 }
 
 function stickerMesh(type, faceIndex, kind, value, seed) {
