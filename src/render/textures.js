@@ -1,4 +1,4 @@
-// Procedural textures (no image files needed): felt and walnut wood.
+// Prozedurale Texturen (ohne Bilddateien): Filz und Nussbaumholz.
 import * as THREE from 'three';
 
 function makeCanvas(w, h) {
@@ -12,33 +12,52 @@ function rand(seed) {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 }
 
-/** Felt: fine fibers + slight cloudiness. Returns color and bump map. */
+/** Kachelbares Value-Noise (Perioden px × py in Gitterzellen). */
+function tileNoise(seed, px, py) {
+  const r = rand(seed);
+  const g = Float32Array.from({ length: px * py }, () => r());
+  const at = (i, j) => g[((j % py + py) % py) * px + ((i % px + px) % px)];
+  const fade = (t) => t * t * (3 - 2 * t);
+  return (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), fx = fade(x - i), fy = fade(y - j);
+    const a = at(i, j), b = at(i + 1, j), c = at(i, j + 1), d = at(i + 1, j + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+}
+
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+
+/** Filz: dichte, feine Fasern, nur ganz leichte Farbschwankung. Liefert Farb- und Bump-Map. */
 export function feltTextures(color = '#1d4a3a') {
-  const S = 512;
-  const r = rand(7);
+  const S = 1024;
   const [cc, c] = makeCanvas(S, S);
   const [bc, b] = makeCanvas(S, S);
-  c.fillStyle = color; c.fillRect(0, 0, S, S);
-  b.fillStyle = '#808080'; b.fillRect(0, 0, S, S);
-  // cloudiness
-  for (let i = 0; i < 90; i++) {
-    const x = r() * S, y = r() * S, rad = 30 + r() * 90;
-    const g = c.createRadialGradient(x, y, 0, x, y, rad);
-    const a = 0.05 + r() * 0.05;
-    g.addColorStop(0, r() < 0.5 ? `rgba(0,0,0,${a})` : `rgba(255,255,255,${a * 0.6})`);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    for (const [dx, dy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
-      c.save(); c.translate(dx, dy); c.fillStyle = g; c.fillRect(x - rad, y - rad, rad * 2, rad * 2); c.restore();
+  const base = hex(color);
+  const n1 = tileNoise(3, 8, 8), n2 = tileNoise(5, 64, 64), n3 = tileNoise(9, 256, 256);
+  const img = c.createImageData(S, S), bimg = b.createImageData(S, S);
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const u = x / S, v = y / S;
+      const low = n1(u * 8, v * 8) - 0.5;          // sehr weiche Wolken
+      const mid = n2(u * 64, v * 64) - 0.5;        // Flor
+      const fine = n3(u * 256, v * 256) - 0.5;     // Körnung
+      const k = 1 + low * 0.08 + mid * 0.1 + fine * 0.14;
+      const i = (y * S + x) * 4;
+      img.data[i] = Math.min(255, base[0] * k); img.data[i + 1] = Math.min(255, base[1] * k); img.data[i + 2] = Math.min(255, base[2] * k); img.data[i + 3] = 255;
+      const h = 128 + mid * 60 + fine * 110;
+      bimg.data[i] = bimg.data[i + 1] = bimg.data[i + 2] = h; bimg.data[i + 3] = 255;
     }
   }
-  // fibers
-  for (let i = 0; i < 26000; i++) {
-    const x = r() * S, y = r() * S, a = r() * Math.PI * 2, l = 1.5 + r() * 5;
-    const light = r() < 0.5;
-    c.strokeStyle = light ? `rgba(255,255,255,${0.04 + r() * 0.05})` : `rgba(0,0,0,${0.06 + r() * 0.08})`;
-    b.strokeStyle = light ? `rgba(255,255,255,${0.25})` : `rgba(0,0,0,${0.25})`;
-    for (const ctx of [c, b]) {
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); ctx.stroke();
+  c.putImageData(img, 0, 0); b.putImageData(bimg, 0, 0);
+  // einzelne Fasern obendrauf (kachelbar)
+  const r = rand(7);
+  for (let i = 0; i < 60000; i++) {
+    const x = r() * S, y = r() * S, a = r() * Math.PI * 2, l = 1 + r() * 4;
+    const light = r() < 0.45;
+    c.strokeStyle = light ? `rgba(255,255,255,${0.025 + r() * 0.04})` : `rgba(0,0,0,${0.04 + r() * 0.06})`;
+    b.strokeStyle = light ? 'rgba(255,255,255,.18)' : 'rgba(0,0,0,.18)';
+    for (const ctx of [c, b]) for (const [dx, dy] of [[0, 0], [S, 0], [-S, 0], [0, S], [0, -S]]) {
+      ctx.beginPath(); ctx.moveTo(x + dx, y + dy); ctx.lineTo(x + dx + Math.cos(a) * l, y + dy + Math.sin(a) * l); ctx.stroke();
     }
   }
   const map = new THREE.CanvasTexture(cc);
@@ -48,33 +67,50 @@ export function feltTextures(color = '#1d4a3a') {
   return { map, bump };
 }
 
-/** Walnut grain along the x axis. */
-export function woodTexture(base = '#4a2c1a') {
-  const W = 1024, H = 256;
-  const r = rand(11);
+/**
+ * Nussbaum mit Maserung entlang x: verzogene Jahresringe, Farbstreifen, feine Poren.
+ * Liefert Farb-, Rauheits- und Bump-Map.
+ */
+export function woodTextures(base = '#4a2c1a', seed = 11) {
+  const W = 2048, H = 512;
   const [cc, c] = makeCanvas(W, H);
-  c.fillStyle = base; c.fillRect(0, 0, W, H);
-  const lines = 70;
-  for (let i = 0; i < lines; i++) {
-    const y0 = r() * H, amp = 2 + r() * 8, freq = 0.002 + r() * 0.006, ph = r() * 10;
-    const dark = r() < 0.65;
-    c.strokeStyle = dark ? `rgba(20,8,2,${0.15 + r() * 0.25})` : `rgba(255,200,150,${0.05 + r() * 0.08})`;
-    c.lineWidth = 0.6 + r() * 2.4;
-    c.beginPath();
-    for (let x = 0; x <= W; x += 8) {
-      const y = y0 + Math.sin(x * freq + ph) * amp + Math.sin(x * freq * 3.1 + ph * 2) * amp * 0.3;
-      if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
+  const [rc, rctx] = makeCanvas(W, H);
+  const [bc, bctx] = makeCanvas(W, H);
+  const col = hex(base);
+  const warp = tileNoise(seed, 6, 12), warp2 = tileNoise(seed + 1, 24, 24), streak = tileNoise(seed + 2, 3, 40), pores = tileNoise(seed + 3, 1024, 256);
+  const img = c.createImageData(W, H), rimg = rctx.createImageData(W, H), bimg = bctx.createImageData(W, H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const u = x / W, v = y / H;
+      // verzogene Ringe: Abstand zur Mittellinie plus großräumige Verwerfung
+      const d = v * 7 + warp(u * 6, v * 12) * 2.2 + warp2(u * 24, v * 24) * 0.35;
+      const ring = Math.pow(0.5 + 0.5 * Math.sin(d * Math.PI * 2), 3);    // dunkle Spätholzlinien
+      const fine = 0.5 + 0.5 * Math.sin(d * Math.PI * 22);                // feine Linien dazwischen
+      const st = streak(u * 3, v * 40) - 0.5;                              // helle/dunkle Längsstreifen
+      const pore = pores(u * 1024, v * 256);
+      let k = 1.05 - ring * 0.24 - fine * 0.07 + st * 0.3;
+      if (pore > 0.84) k -= (pore - 0.84) * 1.2;                          // Poren
+      const i = (y * W + x) * 4;
+      img.data[i] = Math.max(0, Math.min(255, col[0] * k * 1.04));
+      img.data[i + 1] = Math.max(0, Math.min(255, col[1] * k));
+      img.data[i + 2] = Math.max(0, Math.min(255, col[2] * k * 0.94));
+      img.data[i + 3] = 255;
+      const rough = 150 + ring * 50 + (pore > 0.82 ? 50 : 0);              // Ringe/Poren etwas matter
+      rimg.data[i] = rimg.data[i + 1] = rimg.data[i + 2] = rough; rimg.data[i + 3] = 255;
+      const h = 140 - ring * 50 - (pore > 0.82 ? 60 : 0);
+      bimg.data[i] = bimg.data[i + 1] = bimg.data[i + 2] = h; bimg.data[i + 3] = 255;
     }
-    c.stroke();
   }
-  // pores
-  for (let i = 0; i < 4000; i++) {
-    c.fillStyle = `rgba(10,4,0,${0.1 + r() * 0.2})`;
-    c.fillRect(r() * W, r() * H, 1 + r() * 3, 1);
-  }
-  const t = new THREE.CanvasTexture(cc);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 8;
-  return t;
+  c.putImageData(img, 0, 0); rctx.putImageData(rimg, 0, 0); bctx.putImageData(bimg, 0, 0);
+  const map = new THREE.CanvasTexture(cc);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const roughnessMap = new THREE.CanvasTexture(rc);
+  const bumpMap = new THREE.CanvasTexture(bc);
+  for (const t of [map, roughnessMap, bumpMap]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  return { map, roughnessMap, bumpMap };
+}
+
+/** Kompatibilität: nur die Farbtextur. */
+export function woodTexture(base = '#4a2c1a') {
+  return woodTextures(base).map;
 }

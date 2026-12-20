@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { feltTextures, woodTexture } from './textures.js';
+import { feltTextures, woodTextures } from './textures.js';
 
 const WALL_H = 3.2;   // visible wall height (cm)
 const WALL_T = 1.8;   // wall thickness
@@ -51,11 +51,11 @@ export class Stage {
     scene.add(new THREE.HemisphereLight('#d8e4ff', '#2b1a0e', 0.35));
 
     // table top under the tray
-    const wood = woodTexture('#2a1a10');
-    wood.repeat.set(3, 6);
+    const tw = woodTextures('#3a2416', 23);
+    for (const t of Object.values(tw)) t.repeat.set(600 / 90, 600 / 22);
     const table = new THREE.Mesh(
       new THREE.PlaneGeometry(600, 600),
-      new THREE.MeshStandardMaterial({ map: wood, roughness: 0.55, color: '#8a7a70' }),
+      new THREE.MeshStandardMaterial({ ...tw, bumpScale: 0.3, color: '#9a8a80' }),
     );
     table.rotation.x = -Math.PI / 2;
     table.position.y = -BASE_T;
@@ -63,7 +63,9 @@ export class Stage {
     scene.add(table);
 
     this.felt = feltTextures('#1c4636');
-    this.wood = woodTexture('#5a3520');
+    this.wood = woodTextures('#6a3f24');
+    // Weltmaßstab der Rahmen-UVs (cm): eine Kachel ≈ 40 × 10 cm Holz
+    for (const t of Object.values(this.wood)) t.repeat.set(1 / 40, 1 / 10);
     this.trayGroup = new THREE.Group();
     scene.add(this.trayGroup);
     this.diceGroup = new THREE.Group();
@@ -89,24 +91,37 @@ export class Stage {
     this.trayGroup.add(floor);
 
     const woodMat = new THREE.MeshPhysicalMaterial({
-      map: this.wood, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.25,
+      ...this.wood, bumpScale: 0.25, roughness: 1, clearcoat: 0.7, clearcoatRoughness: 0.18,
     });
     const OW = width + WALL_T * 2, OD = depth + WALL_T * 2;
     const base = new THREE.Mesh(new RoundedBoxGeometry(OW, BASE_T, OD, 3, 0.4), woodMat);
     base.position.y = -BASE_T / 2 - 0.01;
     base.receiveShadow = true;
     this.trayGroup.add(base);
-    const wall = (w, d, x, z, rotate) => {
-      const m = new THREE.Mesh(new RoundedBoxGeometry(w, WALL_H, d, 4, 0.5), rotate ? woodMat : woodMat);
-      m.position.set(x, WALL_H / 2, z);
-      m.castShadow = true;
-      m.receiveShadow = true;
-      this.trayGroup.add(m);
+
+    // Rahmen aus einem Stück: Außenkontur mit runden Ecken, rechteckige Öffnung, rundum gefaste Kanten.
+    const BEV = 0.4;
+    const roundRect = (path, w, h, r) => {
+      const x = -w / 2, y = -h / 2;
+      path.moveTo(x + r, y);
+      path.lineTo(x + w - r, y); path.quadraticCurveTo(x + w, y, x + w, y + r);
+      path.lineTo(x + w, y + h - r); path.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      path.lineTo(x + r, y + h); path.quadraticCurveTo(x, y + h, x, y + h - r);
+      path.lineTo(x, y + r); path.quadraticCurveTo(x, y, x + r, y);
+      return path;
     };
-    wall(OW, WALL_T, 0, -depth / 2 - WALL_T / 2);
-    wall(OW, WALL_T, 0, depth / 2 + WALL_T / 2);
-    wall(WALL_T, depth, -width / 2 - WALL_T / 2, 0, true);
-    wall(WALL_T, depth, width / 2 + WALL_T / 2, 0, true);
+    // Die Fase wächst nach außen bzw. in die Öffnung – deshalb die Konturen vorher um BEV verkleinern/vergrößern.
+    const shape = roundRect(new THREE.Shape(), OW - BEV * 2, OD - BEV * 2, 1.4);
+    shape.holes.push(roundRect(new THREE.Path(), width + BEV * 2, depth + BEV * 2, 0.5));
+    const frameGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: WALL_H - BEV * 2, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelSegments: 5, curveSegments: 10,
+    });
+    frameGeo.rotateX(-Math.PI / 2);
+    frameGeo.translate(0, BEV, 0);
+    const frame = new THREE.Mesh(frameGeo, woodMat);
+    frame.castShadow = true;
+    frame.receiveShadow = true;
+    this.trayGroup.add(frame);
 
     // fit the shadow camera tightly around the tray (sharper shadows)
     const s = this.key.shadow.camera;
