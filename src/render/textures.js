@@ -67,6 +67,27 @@ export function feltTextures(color = '#1d4a3a') {
   return { map, bump };
 }
 
+/** Färbt eine fertige Filz-Textur um (Muster und Fasern bleiben), viel schneller als neu zu erzeugen. */
+export function recolorFelt(map, from, to) {
+  const src = map.image, S = src.width;
+  const [cc, c] = makeCanvas(S, S);
+  c.drawImage(src, 0, 0);
+  const img = c.getImageData(0, 0, S, S), d = img.data;
+  const a = hex(from), b = hex(to);
+  const sum = a[0] + a[1] + a[2];
+  for (let i = 0; i < d.length; i += 4) {
+    const k = (d[i] + d[i + 1] + d[i + 2]) / sum; // Helligkeit im Verhältnis zur Grundfarbe
+    d[i] = Math.min(255, b[0] * k); d[i + 1] = Math.min(255, b[1] * k); d[i + 2] = Math.min(255, b[2] * k);
+  }
+  c.putImageData(img, 0, 0);
+  const out = new THREE.CanvasTexture(cc);
+  out.colorSpace = map.colorSpace;
+  out.wrapS = out.wrapT = THREE.RepeatWrapping;
+  out.anisotropy = map.anisotropy;
+  out.repeat.copy(map.repeat);
+  return out;
+}
+
 /**
  * Nussbaum mit Maserung entlang x: verzogene Jahresringe, Farbstreifen, feine Poren.
  * Liefert Farb-, Rauheits- und Bump-Map.

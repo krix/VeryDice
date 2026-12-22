@@ -172,6 +172,22 @@ export class DiceRoller extends EventTarget {
     return this._throwTypes(items, gesture);
   }
 
+  /**
+   * Puts dice back exactly where they lay (save games): no throw, no new result.
+   * They are frozen like kept dice until they are thrown again.
+   * @param {Array<{type:string, position, rotation, result:object}>} items
+   */
+  restore(items) {
+    this.clear();
+    return items.map((it) => {
+      const die = this._spawn(DIE_TYPES[it.type], it, { theme: it.theme, physics: it.physics, decorate: it.decorate });
+      this.physics.setFrozen(die.id, true);
+      this.tracker.items.get(die.id).result = { ...it.result };
+      die.result = { ...it.result };
+      return die;
+    });
+  }
+
   /** @param {Array<{type, theme?, physics?, decorate?}>} items */
   /** Lets a lying die hop up once more by itself (it is evaluated again when it comes to rest). */
   hop(die) {

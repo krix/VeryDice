@@ -2,12 +2,15 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-import { feltTextures, woodTextures } from './textures.js';
+import { feltTextures, recolorFelt, woodTextures } from './textures.js';
 
 const WALL_H = 3.2;   // visible wall height (cm)
 const WALL_T = 1.8;   // wall thickness
 const BASE_T = 1.2;   // base plate
 const TILT = THREE.MathUtils.degToRad(27);       // camera tilt in the overview (from vertical)
+/** Normale Stimmung: Farbe des Filzes, Haupt- und Streiflicht, Hintergrund. */
+const FELT = '#1c4636';
+export const DEFAULT_MOOD = { felt: FELT, key: '#fff1de', keyI: 2.6, rim: '#a9c1ff', rimI: 0.7, bg: '#0c0d10' };
 const FOCUS_TILT = THREE.MathUtils.degToRad(17); // steeper from above in the close-up – numbers easier to read
 
 export class Stage {
@@ -48,6 +51,7 @@ export class Stage {
     const rim = new THREE.DirectionalLight('#a9c1ff', 0.7);
     rim.position.set(18, 20, -30);
     scene.add(rim);
+    this.rim = rim;
     scene.add(new THREE.HemisphereLight('#d8e4ff', '#2b1a0e', 0.35));
 
     // table top under the tray
@@ -62,7 +66,9 @@ export class Stage {
     table.receiveShadow = true;
     scene.add(table);
 
-    this.felt = feltTextures('#1c4636');
+    this.felt = feltTextures(FELT);
+    this.feltMap = this.felt.map; // gerade sichtbare Farbe, siehe setMood()
+    this.mood = DEFAULT_MOOD;
     this.wood = woodTextures('#6a3f24');
     // Weltmaßstab der Rahmen-UVs (cm): eine Kachel ≈ 40 × 10 cm Holz
     for (const t of Object.values(this.wood)) t.repeat.set(1 / 40, 1 / 10);
@@ -81,10 +87,12 @@ export class Stage {
     for (const c of [...this.trayGroup.children]) { c.geometry.dispose(); this.trayGroup.remove(c); }
 
     const feltMat = new THREE.MeshStandardMaterial({
-      map: this.felt.map, bumpMap: this.felt.bump, bumpScale: 0.6, roughness: 0.95, metalness: 0,
+      map: this.feltMap, bumpMap: this.felt.bump, bumpScale: 0.6, roughness: 0.95, metalness: 0,
     });
     this.felt.map.repeat.set(width / 14, depth / 14);
     this.felt.bump.repeat.copy(this.felt.map.repeat);
+    this.feltMap.repeat.copy(this.felt.map.repeat);
+    this.feltMat = feltMat;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), feltMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -130,6 +138,30 @@ export class Stage {
     s.near = 10; s.far = 120;
     s.updateProjectionMatrix();
     this.fitCamera();
+  }
+
+  /** Taucht den Tisch in eine andere Stimmung (Filzfarbe und Licht), z. B. je Boss. null = normal. */
+  setMood(mood) {
+    const m = mood ?? DEFAULT_MOOD;
+    if (m === this.mood) return;
+    this.mood = m;
+    this.key.color.set(m.key);
+    this.key.intensity = m.keyI;
+    this.rim.color.set(m.rim);
+    this.rim.intensity = m.rimI;
+    this.scene.background.set(m.bg);
+    this.scene.fog.color.set(m.bg);
+    const old = this.feltMap;
+    this.feltMap = m.felt === FELT ? this.felt.map : recolorFelt(this.felt.map, FELT, m.felt);
+    if (old !== this.felt.map) old.dispose();
+    if (this.feltMat) this.feltMat.map = this.feltMap;
+  }
+
+  /** Point in the scene → position on the screen (CSS pixels). */
+  toScreen(p) {
+    const v = p.clone().project(this.camera);
+    const { w, h } = this.viewport();
+    return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h };
   }
 
   /** Area covered by the UI at the top/bottom (in CSS pixels). */

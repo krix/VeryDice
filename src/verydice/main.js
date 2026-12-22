@@ -11,11 +11,17 @@ import { COMBOS, COMBO_EXAMPLE, RUNE_BASE, RUNE_MULT } from './combos.js';
 import { TableView } from './tableView.js';
 import { spawnItem, dieSummary } from './dieLook.js';
 import { BagPreview } from './bagPreview.js';
-import { CHARMS, ZONES, MODS, STICKER_STYLE, DIE_LABEL, MAX_CHARMS, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, TARGETS, ROUND_NAMES, STYLES, STYLE_BY_ID } from './content.js';
+import { Effects } from './effects.js';
+import { GameSounds } from './sounds.js';
+import { ScoreShow } from './scoreShow.js';
+import { Coach } from './coach.js';
+import { Menu } from './menu.js';
+import { Storage, isStyleUnlocked, today } from './storage.js';
+import { charmArt, bossArt, offerArt, zoneArt, RARITY } from './art.js';
+import { CHARMS, ZONES, MODS, STICKER_STYLE, DIE_LABEL, MAX_CHARMS, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, STYLES, DIFFICULTIES } from './content.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TILT = 150; // cm/s² seitliche Schwerkraft beim Boss „Die Schräge“
 
 async function start() {
@@ -27,14 +33,26 @@ async function start() {
   const stage = new Stage($('scene'));
   const physics = new PhysicsWorld();
   const audio = new DiceAudio();
-  const progress = loadProgress();
-  const chosenTheme = () => THEMES.find((t) => t.id === localStorageGet('vd-style') && isUnlocked(t.id, progress)) ?? THEMES[0];
-  let theme = chosenTheme();
+  const sounds = new GameSounds(audio);
+  const storage = new Storage();
+  const progress = storage.loadProgress();
+  const themeFor = (styleId) => THEMES.find((t) => t.id === styleId) ?? THEMES[0];
+  let theme = THEMES[0];
   const roller = new DiceRoller({ physics, stage, audio, theme, seed });
   const preview = new BagPreview();
   const table = new TableView(stage);
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const fx = new Effects(stage, { calm });
+  const show = new ScoreShow({ board: $('scoreBoard'), layer: $('floats'), scene: $('scene'), stage, fx, sounds, num, fmt, calm });
+  const setFast = (on) => { storage.set('vd-fast', on ? '1' : '0'); show.pace = on ? 2.2 : 1; };
+  setFast(storage.get('vd-fast') === '1');
+  const coach = new Coach($('coach'), { onDone: () => storage.set('vd-tutorial', '1') });
 
-  let run = new Run(seed, theme.id);
+  let run = new Run(seed, theme.id); // Platzhalter hinter dem Startbildschirm
+  let atHome = true;
+  let quietUntil = 0;   // kurze Tipp-Sperre nach der Wertung
+  let runOver = false;  // eingetragen und gelöscht, nicht noch einmal speichern
+  let lastRank = null;
   let state = 'ready';     // ready | rolling | settled | scoring | menu
   let onTable = [];        // { die, hd, held, result }
 
@@ -42,6 +60,7 @@ async function start() {
   const layout = () => {
     const top = $('top').getBoundingClientRect().bottom - 10;
     const bottom = window.innerHeight - $('dock').getBoundingClientRect().top - 10;
+    $('app').style.setProperty('--dock-h', `${Math.round(bottom)}px`);
     stage.hud = { top: Math.max(0, top), bottom: Math.max(0, bottom) };
     stage.resize();
     const t = stage.suggestTray();
@@ -57,31 +76,47 @@ async function start() {
   const drawZones = () => physics.tray && table.setZones(run.zones, physics.tray, { dimmed: run.boss?.name === 'Die Leere' && run.phase === 'play' });
 
   // ── Statusanzeige ───────────────────────────────────────────────
+  const setScore = (n) => {
+    $('score').textContent = num(n);
+    $('progress').style.width = `${Math.min(100, (n / run.target) * 100)}%`;
+    $('progress').classList.toggle('full', n >= run.target);
+  };
   function refreshHud() {
     const r = run.round;
     $('roundLabel').textContent = `Tisch ${run.table} · ${run.roundName}`;
     $('roundLabel').classList.toggle('boss', !!run.boss);
-    $('target').textContent = run.target.toLocaleString('de-DE');
-    $('score').textContent = (r?.score ?? 0).toLocaleString('de-DE');
+    $('target').textContent = num(run.target);
+    setScore(run.phase === 'intro' ? 0 : r?.score ?? 0);
     $('hands').textContent = r?.handsLeft ?? '–';
     $('rerolls').textContent = r?.rerollsLeft ?? '–';
     $('coins').textContent = run.coins;
-    $('progress').style.width = `${Math.min(100, ((r?.score ?? 0) / run.target) * 100)}%`;
     const boss = run.boss;
     $('bossBanner').hidden = !boss || run.phase !== 'play';
-    if (boss) $('bossBanner').innerHTML = `<b>${esc(boss.name)}:</b> ${esc(boss.text)}`;
+    applyMood();
+    if (boss) $('bossBanner').innerHTML = `${bossArt(run.bossId)}<span><b>${esc(boss.name)}:</b> ${esc(boss.text)}</span>`;
     $('charms').innerHTML = '';
     for (const id of run.charms) {
       const b = document.createElement('button');
       b.className = 'charm';
       b.dataset.id = id;
-      b.textContent = CHARMS[id].name;
+      b.dataset.rarity = CHARMS[id].rarity;
+      b.setAttribute('aria-label', CHARMS[id].name);
+      b.innerHTML = charmArt(id);
       b.addEventListener('click', () => info(CHARMS[id].name, CHARMS[id].text));
       $('charms').appendChild(b);
     }
     refreshControls();
     // Kopfzeile kann ihre Höhe ändern (Boss-Hinweis, Glücksbringer) → Tisch neu einpassen
     requestAnimationFrame(layout);
+  }
+
+  /** Filz, Licht und Akzentfarbe des Bosses, solange seine Runde ansteht oder läuft. */
+  function applyMood() {
+    const mood = run.boss && !atHome && (run.phase === 'intro' || run.phase === 'play') ? run.boss.mood : null;
+    stage.setMood(mood);
+    $('app').classList.toggle('boss-mood', !!mood);
+    if (mood) $('app').style.setProperty('--mood', mood.accent);
+    requestRender();
   }
 
   function refreshControls() {
@@ -92,8 +127,11 @@ async function start() {
     main.disabled = state === 'rolling' || state === 'scoring' || state === 'menu';
     main.textContent = state === 'ready' ? 'Werfen' : state === 'rolling' ? 'Rollt …' : 'Werten';
     $('hint').textContent = state === 'ready' ? 'Wische über den Tisch oder tippe auf „Werfen“'
-      : state === 'settled' ? 'Tippe Würfel zum Behalten · Wische zum Nachwerfen' : '\u00a0';
+      : state === 'settled' ? 'Tippe Würfel zum Behalten · Wische zum Nachwerfen'
+        : state === 'scoring' ? 'Tippen beschleunigt die Wertung' : '\u00a0';
+    $('menuBtn').disabled = state === 'rolling' || state === 'scoring';
     renderHand();
+    updateCoach();
   }
 
   function renderHand() {
@@ -104,6 +142,7 @@ async function start() {
       const b = document.createElement('button');
       b.className = 'die-chip';
       const res = e.result;
+      if (res) b.dataset.value = res.value;
       if (!res) b.classList.add('empty');
       if (e.held) b.classList.add('held');
       if (res?.cocked) b.classList.add('cocked');
@@ -118,7 +157,7 @@ async function start() {
   }
 
   function updatePreview() {
-    if (state === 'scoring') return;
+    if (state === 'scoring') { $('comboCalc').textContent = ''; return; } // das Ergebnis nicht vorwegnehmen
     if (state !== 'settled' || !onTable.length) {
       $('comboName').textContent = state === 'rolling' ? 'Die Würfel rollen …' : 'Wirf deine Würfel';
       $('comboCalc').textContent = '';
@@ -126,12 +165,38 @@ async function start() {
     }
     const p = run.preview(results());
     $('comboName').textContent = p.combo.name + (p.level ? ` ${p.level + 1}` : '');
-    $('comboCalc').innerHTML = `${Math.round(p.base)} × ${fmt(p.mult)} = <b>${p.total.toLocaleString('de-DE')}</b>`;
+    $('comboCalc').innerHTML = `${Math.round(p.base)} × ${fmt(p.mult)} = <b>${num(p.total)}</b>`;
+  }
+
+  function updateCoach() {
+    if (!coach.active) return;
+    if (!$('overlay').hidden || !run.round) { coach.hide(); return; }
+    const settled = state === 'settled' && onTable.length;
+    const p = settled ? run.preview(results()) : null;
+    coach.update({
+      state, table: run.table, roundIndex: run.roundIndex, hands: run.stats.hands, handsLeft: run.round.handsLeft,
+      values: settled ? onTable.map((e) => e.result.value) : [], held: onTable.filter((e) => e.held).length,
+      usedReroll: run.round.usedReroll, canReroll: run.canReroll(), combo: p?.combo.name, comboMult: p?.combo.mult ?? 0,
+      score: num(run.round.score), target: num(run.target),
+    });
+  }
+
+  // ── Speichern: nach jeder Entscheidung, damit ein geschlossener Browser nichts kostet ──
+  // Während die Würfel rollen, gilt der Stand davor.
+  function save() {
+    if (atHome || runOver) return;
+    const dice = state === 'settled' ? onTable.map((e) => ({
+      uid: e.hd.uid, held: e.held, hopped: !!e.hopped, result: e.result,
+      position: { x: e.die.curP.x, y: e.die.curP.y, z: e.die.curP.z },
+      rotation: { x: e.die.curQ.x, y: e.die.curQ.y, z: e.die.curQ.z, w: e.die.curQ.w }, reading: e.die.result,
+    })) : null;
+    storage.saveRun(run, dice, physics.tray && { width: physics.tray.width, depth: physics.tray.depth });
   }
 
   // ── Wertung im Detail (Tipp auf die Kombinationszeile) ─────────────
   let lastScore = null; // zuletzt gewerteter Wurf, falls gerade nichts auf dem Tisch liegt
   function openScoreSheet() {
+    if (state === 'scoring') return;
     const p = state === 'settled' && onTable.length ? run.preview(results()) : lastScore;
     let html = '';
     if (p) {
@@ -143,7 +208,7 @@ async function start() {
         const keepB = st.base ?? '', keepM = st.mult ?? '';
         html += `<tr><td>${esc(st.src)}</td><td class="k-${st.kind}">${val}</td><td>${keepB === '' ? '' : Math.round(keepB)}</td><td>${keepM === '' ? '' : fmt(keepM)}</td></tr>`;
       }
-      html += `<tr class="sum-row"><td>Ergebnis</td><td colspan="2">${Math.round(p.base)} × ${fmt(p.mult)}</td><td>${p.total.toLocaleString('de-DE')}</td></tr></table>`;
+      html += `<tr class="sum-row"><td>Ergebnis</td><td colspan="2">${Math.round(p.base)} × ${fmt(p.mult)}</td><td>${num(p.total)}</td></tr></table>`;
     }
     const cur = p?.combo?.id;
     html += `<h3>Kombinationen</h3>
@@ -175,6 +240,7 @@ async function start() {
     table.setHeld([]);
     state = 'ready';
     refreshHud();
+    save();
     requestRender();
   }
 
@@ -210,6 +276,7 @@ async function start() {
     navigator.vibrate?.(8);
     table.setHeld(onTable.filter((x) => x.held).map((x) => x.die));
     refreshControls();
+    save();
     requestRender();
   }
 
@@ -243,64 +310,63 @@ async function start() {
     table.setHeld(onTable.filter((x) => x.held).map((x) => x.die));
     state = 'settled';
     refreshControls();
+    save();
     requestRender();
   });
 
   async function scoreNow() {
     if (state !== 'settled') return;
     state = 'scoring';
+    stage.setHiRes(false);
     refreshControls();
+    const before = run.round.score, target = run.target, zones = [...run.zones];
     const res = run.scoreHand(results());
     lastScore = res;
+    if (run.phase === 'lost') finishRun();
+    else save(); // die Punkte sind sicher, auch wenn die App während der Wertung zugeht
+    await show.play(res, {
+      dice: onTable.map((e) => e.die), uids: onTable.map((e) => e.hd.uid), zones, before, target, setScore,
+      charmEl: (id) => $('charms').querySelector(`[data-id="${id}"]`),
+    });
     if (res.broken?.length) res.steps.push({ src: 'Glas', text: `${res.broken.length} Würfel zerbrochen`, kind: 'xmult' });
-    await showSteps(res);
     refreshHud();
     bump($('score'));
-    await sleep(500);
-    if (run.phase === 'won' || run.phase === 'victory' || run.phase === 'lost') showOverlay();
-    else newHand();
+    quietUntil = performance.now() + 400;
+    if (run.phase === 'play') newHand();
+    else { if (run.phase === 'lost') sounds.lose(); showOverlay(); }
   }
 
-  async function showSteps(res) {
-    const pop = $('popup');
-    pop.className = 'popup';
-    pop.innerHTML = '';
-    for (const s of res.steps) {
-      const el = document.createElement('div');
-      el.className = `step ${s.kind}`;
-      el.innerHTML = s.kind === 'combo' ? `${esc(s.src)} <small>${esc(s.text)}</small>` : `<small>${esc(s.src)}</small>${esc(s.text)}`;
-      pop.appendChild(el);
-      const charm = [...$('charms').children].find((c) => CHARMS[c.dataset.id]?.name === s.src);
-      if (charm) { charm.classList.remove('flash'); void charm.offsetWidth; charm.classList.add('flash'); }
-      await sleep(s.kind === 'combo' ? 380 : 240);
-    }
-    const t = document.createElement('div');
-    t.className = 'total';
-    t.textContent = res.total.toLocaleString('de-DE');
-    pop.appendChild(t);
-    await sleep(1000);
-    pop.classList.add('out');
-    await sleep(350);
-    pop.innerHTML = '';
+  /** Run zu Ende: in die Bestenliste, Spielstand löschen. */
+  function finishRun() {
+    runOver = true;
+    lastRank = storage.record(run);
+    storage.clearRun(!!run.daily);
   }
 
   // ── Overlays: Rundenstart, Sieg, Laden, Ende ─────────────────────
   function showOverlay() {
     preview.clear();
     state = 'menu';
-    refreshControls();
+    atHome = false;
     const p = $('panel');
     $('overlay').hidden = false;
+    $('overlay').classList.remove('home');
+    p.scrollTop = 0;
+    refreshControls();
+    applyMood();
+    save();
     const btn = (label, fn) => { const b = document.createElement('button'); b.className = 'primary'; b.textContent = label; b.addEventListener('click', fn); return b; };
 
     if (run.phase === 'intro') {
       const boss = run.boss;
+      if (boss) sounds.boss();
       p.innerHTML = `<h2>Tisch ${run.table} · ${esc(run.roundName)}</h2>
+        ${runTags()}
+        ${boss ? `<div class="boss-box">${bossArt(run.bossId)}<span><b>${esc(boss.name)}</b>${esc(boss.text)}</span></div>` : ''}
         <p>Erreiche mit ${run.roundHands} Würfen mindestens</p>
-        <div class="big">${run.target.toLocaleString('de-DE')}</div>
+        <div class="big">${num(run.target)}</div>
         <p>Punkte. Du hast ${run.roundRerolls} Nachwürfe für die ganze Runde.</p>
         ${run.style.id !== 'ivory' ? `<div class="style-box"><b>Stil: ${esc(run.style.name)}</b>${esc(run.style.rule)}</div>` : ''}
-        ${boss ? `<div class="boss-box"><b>Boss: ${esc(boss.name)}</b>${esc(boss.text)}</div>` : ''}
         <h3>Dein Beutel</h3><div class="bag-tiles" id="introBag"></div>`;
       preview.show(p.querySelector('#introBag'), run.bag.map((d) => ({ die: d, caption: modCaption(d) })), theme);
       p.appendChild(btn('Los geht’s', () => {
@@ -313,33 +379,57 @@ async function start() {
       }));
     } else if (run.phase === 'won') {
       const w = run.lastReward;
-      p.innerHTML = `<h2>Geschafft!</h2><p>${run.round.score.toLocaleString('de-DE')} von ${run.target.toLocaleString('de-DE')} Punkten.</p>
+      p.innerHTML = `<h2>Geschafft!</h2><p>${num(run.round.score)} von ${num(run.target)} Punkten.</p>
         <div class="lines">
           <span>${esc(run.roundName)}</span><span>+${w.reward}</span>
           <span>Übrige Würfe</span><span>+${w.unused}</span>
           <span>Zinsen (1 je 5 Münzen)</span><span>+${w.interest}</span>
           <span class="sum">Münzen gesamt</span><span class="sum">${run.coins}</span>
         </div>`;
-      p.appendChild(btn('Zum Laden', () => { run.openShop(); showOverlay(); }));
+      p.appendChild(btn('Zum Laden', () => { shopTip = coach.active; coach.finish(); run.openShop(); showOverlay(); }));
     } else if (run.phase === 'shop') {
       renderShop(p, btn);
     } else if (run.phase === 'lost' || run.phase === 'victory') {
       const won = run.phase === 'victory';
-      if (won && !run.counted) { run.counted = true; recordProgress({ win: true }); }
-      p.innerHTML = `<h2>${won ? 'Gewonnen!' : 'Der Run ist vorbei'}</h2>
-        <p>${won ? 'Du hast alle 8 Tische bezwungen.' : `Erreicht: Tisch ${run.table}, ${esc(run.roundName)} (${run.round.score.toLocaleString('de-DE')} von ${run.target.toLocaleString('de-DE')}).`}</p>
-        <div class="lines"><span>Bester Wurf</span><span>${run.stats.best.toLocaleString('de-DE')}</span><span>Würfe gesamt</span><span>${run.stats.hands}</span></div>`;
-      p.appendChild(btn('Neuer Run', () => newRun(undefined)));
+      if (won && !run.counted) {
+        run.counted = true;
+        lastRank = storage.record(run);
+        recordProgress({ win: true });
+        save(); // sonst zählt der Sieg nach einem Neustart noch einmal
+      }
+      const where = `Tisch ${run.table}, ${esc(run.roundName)} (${num(run.round.score)} von ${num(run.target)})`;
+      const rank = !lastRank ? '' : run.daily ? (lastRank.isBest ? 'Dein bester Versuch heute!' : 'Heute warst du schon einmal besser.')
+        : lastRank.isBest ? 'Neuer Rekord, Platz 1 deiner Bestenliste!' : lastRank.rank ? `Platz ${lastRank.rank} deiner Bestenliste` : '';
+      p.innerHTML = `<h2>${won ? 'Gewonnen!' : run.endless ? 'Endstation' : 'Der Run ist vorbei'}</h2>
+        ${runTags()}
+        <p>${won ? 'Du hast alle 8 Tische bezwungen. Im Endlosmodus wird es ab Tisch 9 immer schwerer.' : `Erreicht: ${where}.`}</p>
+        ${rank ? `<p class="rank-note">${rank}</p>` : ''}
+        <div class="lines"><span>Punkte gesamt</span><span>${num(run.stats.total)}</span><span>Bester Wurf</span><span>${num(run.stats.best)}</span><span>Geschaffte Runden</span><span>${run.stats.rounds}</span><span>Würfe gesamt</span><span>${run.stats.hands}</span></div>`;
+      if (won) {
+        for (let i = 0; i < 5; i++) fx.burst({ x: (Math.random() - 0.5) * 12, y: 1, z: (Math.random() - 0.5) * 12 }, ['#ffd27a', '#ff8a5c', '#9fd8ff'][i % 3], 40, 40);
+        p.appendChild(btn('Endlos weiterspielen', () => { run.startEndless(); showOverlay(); }));
+      } else p.appendChild(btn('Neuer Run', () => { goHome(); menu.setup(false); }));
+      const back = btn('Zum Startbildschirm', () => { if (won) { finishRun(); } goHome(); });
+      back.className = 'ghost wide';
+      p.appendChild(back);
     }
   }
 
+  /** Kleine Marken: Tages-Run, Stufe, Endlos. */
+  function runTags() {
+    const tags = [run.daily && 'Tages-Run', run.difficulty.id !== 'normal' && run.difficulty.name, run.endless && 'Endlos'].filter(Boolean);
+    return tags.length ? `<p class="tags">${tags.map((t) => `<span>${t}</span>`).join('')}</p>` : '';
+  }
+
+  let shopTip = false; // Erklärung im ersten Laden der Einführung
   let armed = null; // Verkaufen/Entfernen braucht zwei Tipps
   function renderShop(p, btn) {
     preview.clear();
-    const nextTable = run.roundIndex === 2 ? run.table + 1 : run.table;
-    const nextRound = ROUND_NAMES[(run.roundIndex + 1) % 3];
+    save();
+    const next = run.upcoming;
     p.innerHTML = `<div class="shop-head"><h2>Laden</h2><span class="coins">${run.coins} Münzen</span></div>
-      <p class="note">Als Nächstes: Tisch ${nextTable} · ${nextRound}, Ziel ${TARGETS[nextTable - 1][(run.roundIndex + 1) % 3].toLocaleString('de-DE')}</p>
+      <p class="note">Als Nächstes: Tisch ${next.table} · ${next.roundName}, Ziel ${num(next.target)}</p>
+      ${shopTip ? '<div class="style-box"><b>Dein erster Laden</b>Glücksbringer wirken bei jedem Wurf und sind der beste Anfang. Mods verändern einzelne Würfel, Runen stärken eine Kombination, Felder liegen auf dem Tisch. Übrige Münzen bringen Zinsen: 1 je 5 Münzen.</div>' : ''}
       <div class="offers" id="offers"></div>
       <div class="shop-actions">
         <button class="ghost" id="shopReroll">Neu mischen · ${run.shop.rerollCost}</button>
@@ -355,10 +445,12 @@ async function start() {
       b.className = 'offer' + (o.sold ? ' sold' : '');
       b.dataset.kind = o.kind;
       b.disabled = !run.canBuy(o);
-      b.innerHTML = `<span class="tag">${esc(d.tag)}</span><span class="title">${esc(d.title)}</span><span class="text">${esc(d.text)}</span><span class="price">${o.sold ? 'gekauft' : o.price + ' Münzen'}</span>`;
+      const rarity = o.kind === 'charm' ? CHARMS[o.id].rarity : 0;
+      if (rarity) b.dataset.rarity = rarity;
+      b.innerHTML = `<span class="offer-top">${offerArt(o)}<span class="tag">${esc(d.tag)}${rarity ? `<em>${RARITY[rarity]}</em>` : ''}</span></span><span class="title">${esc(d.title)}</span><span class="text">${esc(d.text)}</span><span class="price">${o.sold ? 'gekauft' : o.price + ' Münzen'}</span>`;
       b.addEventListener('click', () => {
         if (o.kind === 'mod') { renderModPicker(p, btn, o, {}); return; }
-        if (run.buy(o)) { drawZones(); refreshHud(); renderShop(p, btn); }
+        if (run.buy(o)) { sounds.coin(); drawZones(); refreshHud(); renderShop(p, btn); }
       });
       offers.appendChild(b);
     }
@@ -374,7 +466,7 @@ async function start() {
       if (!items.length) { el.innerHTML = '<p class="note">–</p>'; return; }
       for (const it of items) {
         const b = document.createElement('button');
-        b.innerHTML = `${esc(it.label)}<small>${esc(it.hint)}</small>`;
+        b.innerHTML = `${it.art}${esc(it.label)}<small>${esc(it.hint)}</small>`;
         if (armed === it.key) b.classList.add('armed');
         b.disabled = it.disabled;
         b.addEventListener('click', () => {
@@ -387,10 +479,10 @@ async function start() {
       }
     };
     owned(p.querySelector('#ownedCharms'), run.charms.map((id) => ({
-      key: 'c' + id, label: CHARMS[id].name, hint: `+${Math.floor(CHARMS[id].price / 2)}`, info: CHARMS[id].text + ' · Nochmal tippen zum Verkaufen.', act: () => run.sellCharm(id),
+      key: 'c' + id, art: charmArt(id), label: CHARMS[id].name, hint: `+${Math.floor(CHARMS[id].price / 2)}`, info: CHARMS[id].text + ' · Nochmal tippen zum Verkaufen.', act: () => run.sellCharm(id),
     })));
     owned(p.querySelector('#ownedZones'), run.zones.map((z, slot) => z && ({
-      key: 'z' + slot, label: ZONES[z].name, hint: `+${Math.floor(ZONES[z].price / 2)}`, info: ZONES[z].text + ' · Nochmal tippen zum Verkaufen.', act: () => run.sellZone(slot),
+      key: 'z' + slot, art: zoneArt(z), label: ZONES[z].name, hint: `+${Math.floor(ZONES[z].price / 2)}`, info: ZONES[z].text + ' · Nochmal tippen zum Verkaufen.', act: () => run.sellZone(slot),
     })).filter(Boolean));
     const bagEl = p.querySelector('#ownedBag');
     bagEl.className = 'bag-tiles';
@@ -402,7 +494,7 @@ async function start() {
         armed = null; run.removeDie(d.uid); refreshHud(); renderShop(p, btn);
       },
     })), theme);
-    p.appendChild(btn('Weiter', () => { armed = null; run.nextRound(); refreshHud(); showOverlay(); }));
+    p.appendChild(btn('Weiter', () => { armed = null; shopTip = false; run.nextRound(); refreshHud(); showOverlay(); }));
   }
 
   /** Mod kaufen: Würfel wählen, dann Seite, dann (bei Zahl-Aufklebern) die neue Zahl. */
@@ -411,7 +503,7 @@ async function start() {
     const m = MODS[offer.id];
     const die = run.bag.find((d) => d.uid === pickState.uid);
     const back = () => renderShop(p, btn);
-    const finish = (target) => { if (run.buy(offer, target)) { refreshHud(); } renderShop(p, btn); };
+    const finish = (target) => { if (run.buy(offer, target)) { sounds.coin(); refreshHud(); } renderShop(p, btn); };
     const choices = document.createElement('div');
     choices.className = 'owned picker';
     let title, hint, tiles = null;
@@ -459,59 +551,100 @@ async function start() {
     el.appendChild(b);
   }
 
-  // Fortschritt merken und neu freigeschaltete Stile melden
+  // Fortschritt merken und neu freigeschaltete Stile und Stufen melden
   function recordProgress({ bestTable, win }) {
-    const before = STYLES.filter((st) => isUnlocked(st.id, progress)).map((st) => st.id);
+    const open = () => STYLES.filter((st) => isStyleUnlocked(st.id, progress)).map((st) => st.id);
+    const before = open();
     if (bestTable) progress.bestTable = Math.max(progress.bestTable, bestTable);
-    if (win) progress.wins++;
-    saveProgress(progress);
-    const fresh = STYLES.filter((st) => isUnlocked(st.id, progress) && !before.includes(st.id));
-    if (fresh.length) info('Neuer Würfelstil!', `${fresh[0].name} ist freigeschaltet: ${fresh[0].rule}. Tippe oben auf die Palette.`);
-    renderStyles();
+    if (win) {
+      progress.wins++;
+      const level = DIFFICULTIES.findIndex((d) => d.id === run.difficulty.id);
+      const harder = level > progress.winLevel && DIFFICULTIES.find((d) => d.unlock === run.difficulty.id);
+      progress.winLevel = Math.max(progress.winLevel, level);
+      if (harder) info('Neue Schwierigkeitsstufe!', `${harder.name}: ${harder.rule}.`);
+    }
+    storage.saveProgress(progress);
+    const fresh = STYLES.find((st) => !before.includes(st.id) && isStyleUnlocked(st.id, progress));
+    if (fresh) info('Neuer Würfelstil!', `${fresh.name} ist freigeschaltet: ${fresh.rule}. Du kannst ihn beim nächsten neuen Run wählen.`);
   }
 
-  // Stilauswahl (Palette oben rechts)
-  // Ein Run gilt als „frisch“, solange am ersten Tisch noch nichts passiert ist: dann wechselt der Stil sofort.
-  const freshRun = () => run.table === 1 && run.roundIndex === 0 && run.phase === 'intro' && run.stats.hands === 0;
-  // Neuer Run im gewählten Stil (falls freigeschaltet)
-  function newRun(runSeed = seed) {
-    theme = chosenTheme();
+  // ── Runs starten und fortsetzen ─────────────────────────────────
+  const menu = new Menu($('panel'), {
+    storage, progress, num,
+    actions: {
+      resume: resumeRun,
+      newRun: (style, difficulty) => beginRun(new Run(seed, style, { difficulty })),
+      daily: () => beginRun(Run.daily(today())),
+      tutorial: () => { beginRun(new Run(seed, 'ivory')); coach.start(); },
+      setFast, isFast: () => show.pace > 1,
+    },
+  });
+
+  function goHome() {
+    save();
+    preview.clear();
+    coach.hide();
+    state = 'menu';
+    atHome = true;
+    armed = null;
+    $('overlay').hidden = false;
+    $('overlay').classList.add('home');
+    $('panel').scrollTop = 0;
+    refreshControls();
+    applyMood();
+    menu.home();
+  }
+
+  /** Gemeinsamer Anfang für neue und geladene Runs: Aussehen und Tisch passend machen. */
+  function useRun(next) {
+    run = next;
+    atHome = false;
+    runOver = false;
+    lastScore = null; lastRank = null; armed = null; shopTip = false;
+    coach.active = false;
+    theme = themeFor(run.style.id);
     roller.setTheme(theme);
-    run = new Run(runSeed, theme.id);
-    physics.setTilt(0, 0);
+    fx.clear();
     roller.clear(); onTable = []; table.setHeld([]);
-    drawZones(); refreshHud(); showOverlay(); renderStyles();
+    physics.setTilt(run.phase === 'play' && run.boss?.tilt ? TILT : 0, 0);
+    drawZones();
+  }
+
+  function beginRun(next) {
+    audio.unlock();
+    // Ein ersetzter Run zählt trotzdem für die Bestenliste
+    const old = storage.loadRun(!!next.daily)?.run;
+    if (old?.stats.rounds) storage.record(old);
+    const firstEver = !storage.get('vd-tutorial') && progress.bestTable === 1 && progress.wins === 0 && !next.daily;
+    useRun(next);
+    if (firstEver) coach.start();
+    refreshHud();
+    showOverlay();
+  }
+
+  function resumeRun(daily) {
+    audio.unlock();
+    const saved = storage.loadRun(daily);
+    if (!saved) { menu.home(); return; }
+    useRun(saved.run);
+    if (run.table === 1 && run.roundIndex === 0 && !run.daily && !storage.get('vd-tutorial') && progress.wins === 0) coach.start();
+    if (run.phase !== 'play') { refreshHud(); showOverlay(); return; }
+    $('overlay').hidden = true;
+    if (!saved.dice) { newHand(); return; }
+    // Würfel genau so hinlegen, wie sie lagen (bei anderer Tischgröße anteilig verschoben)
+    const kx = physics.tray.width / (saved.tray?.width ?? physics.tray.width), kz = physics.tray.depth / (saved.tray?.depth ?? physics.tray.depth);
+    const entries = saved.dice.map((d) => ({ ...d, hd: run.bag.find((b) => b.uid === d.uid) })).filter((d) => d.hd);
+    const dice = roller.restore(entries.map((d) => ({
+      ...spawnItem(d.hd), rotation: d.rotation, result: d.reading, position: { x: d.position.x * kx, y: d.position.y, z: d.position.z * kz },
+    })));
+    onTable = entries.map((d, i) => ({ die: dice[i], hd: d.hd, held: d.held, hopped: d.hopped, result: d.result }));
+    table.setHeld(onTable.filter((e) => e.held).map((e) => e.die));
+    state = 'settled';
+    refreshHud();
     requestRender();
   }
 
-  function renderStyles() {
-    const pop = $('styles');
-    pop.innerHTML = `<h4>Würfelstil</h4><p class="hint">${freshRun() ? 'Jeder Stil bringt eine eigene Regel mit.' : 'Ein Wechsel gilt ab dem nächsten Run.'}</p>`;
-    for (const st of STYLES) {
-      const t = THEMES.find((x) => x.id === st.id);
-      const open = isUnlocked(st.id, progress);
-      const b = document.createElement('button');
-      b.disabled = !open;
-      if (st.id === (localStorageGet('vd-style') ?? run.style.id)) b.classList.add('sel');
-      if (st.id === run.style.id) b.classList.add('active');
-      b.innerHTML = `<span class="swatch" style="background:${t.body};color:${t.ink}">6</span><span>${esc(st.name)}<small>${open ? esc(st.rule) : `🔒 ${esc(st.unlock.text)}`}</small></span>`;
-      b.addEventListener('click', () => {
-        localStorageSet('vd-style', t.id);
-        pop.hidden = true;
-        // Aussehen und Regel gehören zusammen: mitten im Run bleibt beides bis zum nächsten Run.
-        if (freshRun() && st.id !== run.style.id) {
-          newRun();
-        } else if (st.id !== run.style.id) {
-          info(`${st.name} gewählt`, 'Aussehen und Regel gelten ab dem nächsten Run.');
-        }
-        renderStyles();
-      });
-      pop.appendChild(b);
-    }
-  }
-  renderStyles();
-  $('styleBtn').addEventListener('click', (e) => { e.stopPropagation(); $('styles').hidden = !$('styles').hidden; });
-  document.addEventListener('click', (e) => { if (!$('styles').contains(e.target)) $('styles').hidden = true; });
+  $('menuBtn').addEventListener('click', () => { if (!atHome) goHome(); });
 
   let infoTimer;
   function info(title, text) {
@@ -526,10 +659,14 @@ async function start() {
   $('mainBtn').addEventListener('click', () => (state === 'ready' ? throwHand() : scoreNow()));
   $('rerollBtn').addEventListener('click', () => reroll());
 
+  document.addEventListener('pointerdown', () => { if (state === 'scoring') show.hurry(); });
+
   const canvas = stage.renderer.domElement;
   let samples = [];
+  // Wer die Wertung wegtippt, tippt leicht einmal zu viel: Das darf nicht gleich den nächsten Wurf auslösen.
   canvas.addEventListener('pointerdown', (e) => {
     audio.unlock();
+    if (state === 'scoring' || performance.now() < quietUntil) return;
     canvas.setPointerCapture(e.pointerId);
     samples = [{ t: performance.now(), x: e.clientX, y: e.clientY }];
   });
@@ -569,12 +706,12 @@ async function start() {
   });
   canvas.addEventListener('pointercancel', () => { samples = []; });
 
-  audio.enabled = localStorageGet('vd-sound') !== '0';
+  audio.enabled = storage.get('vd-sound') !== '0';
   $('soundBtn').classList.toggle('muted', !audio.enabled);
   $('soundBtn').addEventListener('click', () => {
     audio.unlock();
     audio.enabled = !audio.enabled;
-    localStorageSet('vd-sound', audio.enabled ? '1' : '0');
+    storage.set('vd-sound', audio.enabled ? '1' : '0');
     $('soundBtn').classList.toggle('muted', !audio.enabled);
   });
 
@@ -587,9 +724,11 @@ async function start() {
     lastT = now;
     roller.update(dt);
     table.update();
+    const effects = fx.active;
+    fx.update(Math.min(dt, 0.05));
     const cameraMoving = stage.update(dt);
-    if (!roller.active && !cameraMoving && !stage.hiRes) { stage.setHiRes(true); renderRequested = true; }
-    if (roller.active || cameraMoving || renderRequested) { stage.render(); renderRequested = false; }
+    if (!roller.active && !cameraMoving && !effects && state !== 'scoring' && !stage.hiRes) { stage.setHiRes(true); renderRequested = true; }
+    if (roller.active || cameraMoving || effects || renderRequested) { stage.render(); renderRequested = false; }
     if (!testMode) requestAnimationFrame(frame);
   }
 
@@ -603,12 +742,12 @@ async function start() {
     labelTexture(DIE_TYPES[id], theme.font);
   }
   $('loading').classList.add('hide');
-  showOverlay();
+  goHome();
 
-  window.verydice = { showOverlay, get run() { return run; }, roller, physics, stage, get state() { return state; }, get onTable() { return onTable; } };
+  window.verydice = { showOverlay, fx, beginRun, Run, save, get run() { return run; }, roller, physics, stage, get state() { return state; }, get onTable() { return onTable; } };
   if (testMode) {
     window.__advance = (seconds, fps = 60) => {
-      for (let i = 0; i < Math.round(seconds * fps); i++) { roller.update(1 / fps); table.update(); stage.update(1 / fps); }
+      for (let i = 0; i < Math.round(seconds * fps); i++) { roller.update(1 / fps); table.update(); fx.update(1 / fps); stage.update(1 / fps); }
       stage.render();
     };
     stage.render();
@@ -623,24 +762,12 @@ function modCaption(d) {
   return s || 'unverändert';
 }
 
-// ── Würfelstile und Freischalten ──────────────────────────────────
-// Fortschritt über alle Runs: bester erreichter Tisch und gewonnene Runs.
-function loadProgress() {
-  try { return { bestTable: 1, wins: 0, ...JSON.parse(localStorage.getItem('vd-progress') || '{}') }; } catch { return { bestTable: 1, wins: 0 }; }
-}
-function saveProgress(p) { localStorageSet('vd-progress', JSON.stringify(p)); }
-function isUnlocked(id, p) {
-  const st = STYLE_BY_ID[id];
-  if (!st) return false;
-  const u = st.unlock;
-  return !u || (u.table && p.bestTable >= u.table) || (u.wins && p.wins >= u.wins);
-}
-
 function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); setTimeout(() => el.classList.remove('bump'), 300); }
 function shake(el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
 const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, '').replace('.', ','));
-function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
-function localStorageSet(k, v) { try { localStorage.setItem(k, String(v)); } catch { /* ignore */ } }
+/** Punkte kurz und lesbar: ab zehn Millionen abgekürzt (Endlosmodus). */
+const num = (n) => (n >= 1e15 ? n.toExponential(2).replace('.', ',').replace('e+', ' e')
+  : n >= 1e7 ? new Intl.NumberFormat('de-DE', { notation: 'compact', maximumSignificantDigits: 4 }).format(n) : Math.round(n).toLocaleString('de-DE'));
 
 // Service Worker für Offline-Betrieb und Installation als App (nur über https oder localhost).
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
