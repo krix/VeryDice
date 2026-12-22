@@ -1,5 +1,6 @@
 // Illustrationen als SVG: Glücksbringer, Bosse und Symbole für alles andere im Laden.
 // Alles ist auf 64 × 64 gezeichnet und wird nur über CSS skaliert.
+import { cloverSvg } from './clover.js';
 import { CHARMS, BOSSES, ZONES, STICKER_STYLE, MATERIAL_THEMES } from './content.js';
 
 const INK = '#23160e';
@@ -122,6 +123,7 @@ export function offerArt(o) {
     return svg(`${backdrop('#8b62b8', '#24123a')}${shadow(17, 57)}<path d="M20 55 12 38 17 16 33 7l15 9 5 22-9 17Z" fill="#6f6a80" ${line()}/><path d="M20 53 14.5 38 19 18 33 10Z" fill="#8f8aa3" opacity=".6"/>
       <path d="M32 18v28M32 25l9-6M32 34l9-6M24 46h16" fill="none" stroke="#f0d3ff" stroke-width="3.4" stroke-linecap="round"/>${spark(51, 12, 5, '#f0d3ff')}`);
   }
+  if (o.id === 'clover') return svg(`${backdrop('#6b5a4c', '#2a211b')}<g transform="translate(32 32) scale(.86)">${cloverSvg({ outline: 2.6 })}</g>`);
   const st = STICKER_STYLE[o.id];
   if (st) return svg(backdrop('#6b5a4c', '#2a211b') + dieArt(st.bg, o.id === 'number' ? o.value : st.label, st.fg));
   const mat = MATERIAL_THEMES[o.id];
@@ -136,6 +138,9 @@ export function zoneArt(id) {
   const c = ZONES[id].color;
   return svg(`<rect width="64" height="64" fill="#1c4636"/><circle cx="32" cy="32" r="25" fill="${c}" opacity=".28"/><circle cx="32" cy="32" r="25" fill="none" stroke="${c}" stroke-width="3.5"/><circle cx="32" cy="32" r="19" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="5 4"/><g transform="rotate(14 32 32)"><rect x="23" y="23" width="18" height="18" rx="4" fill="#fff6e4" ${line()}/>${pip(28, 28, 1.7)}${pip(32, 32, 1.7)}${pip(36, 36, 1.7)}</g>`);
 }
+
+/** Kleines Kleeblatt für die Würfelleiste. */
+export const cloverIcon = () => `<svg class="stk-clover" viewBox="-33 -33 66 66" aria-label="Kleeblatt">${cloverSvg()}</svg>`;
 
 export const RARITY = ['', 'gewöhnlich', 'ungewöhnlich', 'selten', 'legendär'];
 export const rarityOf = (id) => CHARMS[id].rarity;

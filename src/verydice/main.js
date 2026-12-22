@@ -17,7 +17,7 @@ import { ScoreShow } from './scoreShow.js';
 import { Coach } from './coach.js';
 import { Menu } from './menu.js';
 import { Storage, isStyleUnlocked, today } from './storage.js';
-import { charmArt, bossArt, offerArt, zoneArt, RARITY } from './art.js';
+import { charmArt, cloverIcon, bossArt, offerArt, zoneArt, RARITY } from './art.js';
 import { CHARMS, ZONES, MODS, STICKER_STYLE, DIE_LABEL, MAX_CHARMS, HAND_UPGRADE_PRICE, REMOVE_DIE_PRICE, STYLES, DIFFICULTIES } from './content.js';
 
 const $ = (id) => document.getElementById(id);
@@ -147,7 +147,7 @@ async function start() {
       if (e.held) b.classList.add('held');
       if (res?.cocked) b.classList.add('cocked');
       if (res && res.zone != null && run.zones[res.zone]) { b.classList.add('zone'); b.style.setProperty('--zone', ZONES[run.zones[res.zone]].color); }
-      const mark = res?.sticker && res.sticker !== 'number' ? `<i class="stk" style="background:${STICKER_STYLE[res.sticker].bg}">${STICKER_STYLE[res.sticker].label}</i>` : '';
+      const mark = res?.sticker === 'clover' ? cloverIcon() : res?.sticker && res.sticker !== 'number' ? `<i class="stk" style="background:${STICKER_STYLE[res.sticker].bg}">${STICKER_STYLE[res.sticker].label}</i>` : '';
       if (e.hd.material) b.dataset.material = e.hd.material;
       b.innerHTML = `<b>${res ? res.value : '?'}${mark}</b><small>${DIE_LABEL[e.hd.type]}${e.hd.load ? ' ⚖' : ''}</small>`;
       b.addEventListener('click', () => toggleHold(e));

@@ -199,7 +199,7 @@ export const STICKER_STYLE = {
   x2: { bg: '#ff8a5c', fg: '#2a1206', label: '×2' },
   gold: { bg: '#f2c94c', fg: '#3a2a05', label: '●' },
   star: { bg: '#d59bff', fg: '#2a0f3a', label: '★' },
-  clover: { bg: '#7be0a8', fg: '#0d3320', label: '♣' },
+  clover: { bg: '#7be0a8', fg: '#0d3320', label: '🍀' },
   spring: { bg: '#9fd8ff', fg: '#0c2a3d', label: '↑' },
   plus: { bg: '#8fb7ff', fg: '#0c1c3d', label: '+20' },
 };

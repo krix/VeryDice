@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { DIE_TYPES } from '../core/dice-types.js';
 import { faceFrames } from '../render/faceFrames.js';
+import { CLOVER_LEAF, CLOVER_VEIN, CLOVER_STEM, CLOVER_ANGLES, CLOVER_COLORS } from './clover.js';
 import { MATERIAL_THEMES, MATERIAL_PHYSICS, LOAD_MASS, STICKER_STYLE } from './content.js';
 
 const texCache = new Map();
@@ -77,11 +78,15 @@ function engravingTexture() {
   return tex;
 }
 
+// Kantenlänge im Verhältnis zum halben Seitenmaß (2 = ganze Seite). Mehr geht nicht, ohne dass
+// der Aufkleber über die runden Kanten hinaussteht.
+const STICKER_SIZE = 1.62;
+
 function stickerMesh(type, faceIndex, kind, value, seed) {
   if (!framesCache.has(type.id)) framesCache.set(type.id, faceFrames(type));
   const fr = framesCache.get(type.id)[faceIndex];
   const f = type.faces[faceIndex];
-  const s = fr.Rf * fr.inr * type.size * 1.3; // Kantenlänge des Aufklebers
+  const s = fr.Rf * fr.inr * type.size * STICKER_SIZE; // Kantenlänge des Aufklebers
   const group = new THREE.Group();
 
   // weicher Schatten unter dem Aufkleber – er liegt sichtbar AUF der Oberfläche
@@ -138,6 +143,10 @@ function stickerTexture(kind, value) {
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d');
+  if (kind === 'clover') {
+    drawClover(g, S, String(value));
+    return cacheTexture(key, c);
+  }
   // weißer Stanzrand wie bei einem Vinyl-Aufkleber
   g.fillStyle = '#fbfaf6';
   g.beginPath(); g.roundRect(S * 0.03, S * 0.03, S * 0.94, S * 0.94, S * 0.2); g.fill();
@@ -169,11 +178,51 @@ function stickerTexture(kind, value) {
     g.font = `800 ${S * (st.label.length > 2 ? 0.12 : 0.15)}px system-ui, sans-serif`;
     g.fillText(st.label, S * 0.77, S * 0.22);
   }
-  const t = new THREE.CanvasTexture(c);
+  return cacheTexture(key, c);
+}
+
+function cacheTexture(key, canvas) {
+  const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
   texCache.set(key, t);
   return t;
+}
+
+/** Großes Kleeblatt auf hellem Vinyl (das die Augen darunter verdeckt), der Zahlenwert steht in der Mitte. */
+function drawClover(g, S, value) {
+  const leaf = new Path2D(CLOVER_LEAF), stem = new Path2D(CLOVER_STEM), vein = new Path2D(CLOVER_VEIN);
+  const leaves = (fn) => { for (const a of CLOVER_ANGLES) { g.save(); g.rotate((a * Math.PI) / 180); fn(); g.restore(); } };
+  g.fillStyle = '#fbfaf6';
+  g.beginPath(); g.roundRect(S * 0.03, S * 0.03, S * 0.94, S * 0.94, S * 0.2); g.fill();
+  g.save();
+  g.translate(S / 2, S / 2);
+  g.scale(S / 70, S / 70);
+  g.lineJoin = g.lineCap = 'round';
+  // Stiel und Blätter, dunkler als im Laden, weil das Tischlicht stark aufhellt
+  g.strokeStyle = CLOVER_COLORS.dark;
+  g.lineWidth = 4; g.stroke(stem);
+  const green = g.createLinearGradient(0, -30, 0, 0);
+  green.addColorStop(0, '#1f9a3f'); green.addColorStop(1, '#0f6f2a');
+  g.fillStyle = green;
+  g.lineWidth = 1.4;
+  leaves(() => { g.fill(leaf); g.stroke(leaf); });
+  g.strokeStyle = '#5fc476'; g.lineWidth = 1.8;
+  leaves(() => g.stroke(vein));
+  g.restore();
+  // Zahl
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = `800 ${S * 0.46}px system-ui, sans-serif`;
+  g.lineJoin = 'round';
+  g.lineWidth = S * 0.07;
+  g.strokeStyle = '#06300f';
+  g.fillStyle = '#fffdf2';
+  const line = () => g.roundRect(S * 0.42, S * 0.71, S * 0.16, S * 0.035, S * 0.01); // Strich: 6 ≠ 9
+  if (value === '6' || value === '9') { g.beginPath(); line(); g.stroke(); }
+  g.strokeText(value, S / 2, S * 0.52);
+  g.fillText(value, S / 2, S * 0.52);
+  if (value === '6' || value === '9') { g.beginPath(); line(); g.fill(); }
 }
 
 function mulberry(seed) {

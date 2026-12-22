@@ -49,6 +49,7 @@ src/verydice/
   effects.js    Leuchten, Funken und Lichtblitz auf dem Tisch (three.js)
   sounds.js     Klänge der Wertung und Oberfläche
   art.js        Illustrationen als SVG: Glücksbringer, Bosse, Laden-Symbole
+  clover.js     Kleeblatt-Form für Aufkleber, Laden und Würfelleiste
   tableView.js  Felder und Behalten-Ringe auf dem Filz (three.js)
   dieLook.js    Mods → Aussehen und Physik (Material, Zinken, Aufkleber-Decals)
   main.js       Spielsteuerung und Oberfläche
