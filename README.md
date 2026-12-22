@@ -27,6 +27,10 @@ Die Icons erzeugt `python3 scripts/make-icons.py`.
 - **Punkte:** (Grundwert + Augensumme + Boni) × (Multiplikator + Boni). Schiefe Würfel (★) sind Joker.
 - **Würfel-Mods:** Im Laden lassen sich D6 verändern: Seiten überkleben (andere Zahl, ×2, Gold, Stern), zinken (echtes Zusatzgewicht in der Physik), Material (Blei, Gummi, Glas) und Gravur.
 - **Run:** 8 Tische mit je kleiner Runde, großer Runde und Boss-Runde. Zwischen den Runden: Laden mit Glücksbringern, Würfeln, Runen und Feldern.
+- **Endlosmodus:** Nach dem Sieg an Tisch 8 geht es auf Wunsch weiter, die Ziele wachsen dann immer schneller.
+- **Schwierigkeit:** Leicht, Normal, Schwer (nach einem Sieg auf Normal) und Meister (nach einem Sieg auf Schwer, Boss auch in jeder großen Runde).
+- **Tages-Run:** Jeden Tag ein fester Stil, ein geschenkter Glücksbringer, dieselben Bosse und dasselbe Ladenangebot. Die Würfel selbst bleiben Zufall und Geschick.
+- **Speichern:** Der Run wird nach jeder Entscheidung im Browser gespeichert, auch die liegenden Würfel. Bestenliste und Fortschritt liegen ebenfalls nur auf dem Gerät.
 
 Das vollständige Regelwerk liegt als Dokument im Projekt.
 
@@ -38,6 +42,13 @@ src/verydice/
   scoring.js    Wertung mit Feldern, Runen und Glücksbringern (Schritt-für-Schritt-Liste)
   content.js    Glücksbringer, Felder, Bosse, Preise, Punkteschwellen – hier wird balanciert
   run.js        Ablauf eines Runs: Runden, Münzen, Laden
+  storage.js    Spielstand, Fortschritt und Bestenliste (localStorage)
+  menu.js       Startbildschirm, neuer Run, Bestenliste
+  coach.js      geführte erste Runde
+  scoreShow.js  Inszenierung der Wertung (Tempo, Zahlen, Ablauf)
+  effects.js    Leuchten, Funken und Lichtblitz auf dem Tisch (three.js)
+  sounds.js     Klänge der Wertung und Oberfläche
+  art.js        Illustrationen als SVG: Glücksbringer, Bosse, Laden-Symbole
   tableView.js  Felder und Behalten-Ringe auf dem Filz (three.js)
   dieLook.js    Mods → Aussehen und Physik (Material, Zinken, Aufkleber-Decals)
   main.js       Spielsteuerung und Oberfläche
@@ -45,7 +56,7 @@ src/verydice/
 tests/verydice.mjs
 ```
 
-Änderungen an der Engine gegenüber DiceWork: `DiceRoller.throwList()` und `DiceRoller.rethrow()` (behaltene Würfel bleiben eingefroren liegen), `PhysicsWorld.setFrozen()`, `PhysicsWorld.setTilt()` sowie Material und Zusatzgewicht pro Würfel in `PhysicsWorld.addDie()`. Die alte Demo-Oberfläche (`src/main.js`) ist noch enthalten, wird aber nicht mehr geladen.
+Änderungen an der Engine gegenüber DiceWork: `DiceRoller.throwList()`, `DiceRoller.rethrow()` (behaltene Würfel bleiben eingefroren liegen) und `DiceRoller.restore()` (Würfel aus einem Spielstand), `Stage.setMood()` (Filzfarbe und Licht), `PhysicsWorld.setFrozen()`, `PhysicsWorld.setTilt()` sowie Material und Zusatzgewicht pro Würfel in `PhysicsWorld.addDie()`. Die alte Demo-Oberfläche (`src/main.js`) ist noch enthalten, wird aber nicht mehr geladen.
 
 ---
 

@@ -13,6 +13,29 @@ export const TARGETS = [
   [250, 375, 500], [400, 600, 800], [640, 960, 1280], [1000, 1500, 2000],
   [1600, 2400, 3200], [2600, 3900, 5200], [4200, 6300, 8400], [6700, 10000, 13400],
 ];
+/** Endlosmodus: Ab Tisch 9 wächst die Schwelle immer schneller (erst ×1,65, dann je Tisch 6 % mehr). */
+export const ENDLESS_GROWTH = 1.65;
+export const ENDLESS_ACCEL = 1.06;
+
+/** Schwierigkeitsstufen. `unlock`: Stufe, auf der man dafür einen Run gewonnen haben muss. */
+export const DIFFICULTIES = [
+  { id: 'easy', name: 'Leicht', rule: 'Ziele 20 % niedriger', target: 0.8 },
+  { id: 'normal', name: 'Normal', rule: 'So ist das Spiel gedacht', target: 1 },
+  { id: 'hard', name: 'Schwer', rule: 'Ziele 25 % höher', target: 1.25, unlock: 'normal' },
+  { id: 'master', name: 'Meister', rule: 'Ziele 25 % höher, und auch in jeder großen Runde wartet ein Boss', target: 1.25, bigBoss: true, unlock: 'hard' },
+];
+export const DIFFICULTY_BY_ID = Object.fromEntries(DIFFICULTIES.map((d) => [d.id, d]));
+
+/** Schwelle für einen beliebigen Tisch, auch jenseits von Tisch 8. */
+export function targetFor(table, roundIndex, difficulty = DIFFICULTY_BY_ID.normal) {
+  const over = table - TARGETS.length;
+  let t = TARGETS[Math.min(table, TARGETS.length) - 1][roundIndex] * difficulty.target;
+  if (over > 0) t *= ENDLESS_GROWTH ** over * ENDLESS_ACCEL ** ((over * (over - 1)) / 2);
+  // große Zahlen auf drei Stellen runden, kleine auf Zehner
+  const step = over > 0 ? 10 ** Math.max(1, Math.floor(Math.log10(t)) - 2) : difficulty.target === 1 ? 1 : 10;
+  return Math.round(t / step) * step;
+}
+
 export const ROUND_NAMES = ['Kleine Runde', 'Große Runde', 'Boss-Runde'];
 export const ROUND_REWARD = [3, 4, 5];
 
@@ -109,13 +132,21 @@ export const ZONE_SLOTS = [
 /** Feldradius als Anteil an der kürzeren Tischseite (≈ 1/6 der Fläche bei 3 Feldern zusammen ½). */
 export const ZONE_RADIUS = 0.2;
 
-/** Bosse: verändern die Regeln einer Boss-Runde. */
+/**
+ * Bosse: verändern die Regeln einer Boss-Runde.
+ * mood: Filzfarbe, Haupt- und Streiflicht, Hintergrund und Akzentfarbe der Oberfläche.
+ */
 export const BOSSES = {
-  toll: { name: 'Der Zoll', text: 'Jeder Nachwurf kostet 1 Münze.' },
-  loner: { name: 'Der Einzelgänger', text: 'Nur 2 Würfe, dafür 6 Nachwürfe.', hands: 2, rerolls: 6 },
-  void: { name: 'Die Leere', text: 'Deine Felder sind ausgeschaltet.' },
-  slope: { name: 'Die Schräge', text: 'Der Tisch ist gekippt, Würfel rutschen zur Seite.', tilt: true },
-  stingy: { name: 'Der Knauser', text: 'Nur 3 Würfe in dieser Runde.', hands: 3 },
+  toll: { name: 'Der Zoll', text: 'Jeder Nachwurf kostet 1 Münze.',
+    mood: { felt: '#4d4218', key: '#ffd58a', keyI: 2.5, rim: '#ffb14a', rimI: 1.0, bg: '#120d05', accent: '#ffc65c' } },
+  loner: { name: 'Der Einzelgänger', text: 'Nur 2 Würfe, dafür 6 Nachwürfe.', hands: 2, rerolls: 6,
+    mood: { felt: '#1c3048', key: '#bcd6ff', keyI: 2.3, rim: '#5f9dff', rimI: 1.6, bg: '#070b14', accent: '#8fbcff' } },
+  void: { name: 'Die Leere', text: 'Deine Felder sind ausgeschaltet.',
+    mood: { felt: '#2b1f3f', key: '#d9c2ff', keyI: 1.9, rim: '#a45cff', rimI: 2.2, bg: '#0a0612', accent: '#c79bff' } },
+  slope: { name: 'Die Schräge', text: 'Der Tisch ist gekippt, Würfel rutschen zur Seite.', tilt: true,
+    mood: { felt: '#0f4a50', key: '#c9fff4', keyI: 2.4, rim: '#3fe0cf', rimI: 1.5, bg: '#041011', accent: '#6fe6d8' } },
+  stingy: { name: 'Der Knauser', text: 'Nur 3 Würfe in dieser Runde.', hands: 3,
+    mood: { felt: '#4f1c22', key: '#ffc9b0', keyI: 2.3, rim: '#ff5a4a', rimI: 1.7, bg: '#130607', accent: '#ff8f7a' } },
 };
 
 export const MAX_CHARMS = 5;

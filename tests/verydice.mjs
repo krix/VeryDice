@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import { detect, resolveJokers } from '../src/verydice/combos.js';
 import { scoreHand } from '../src/verydice/scoring.js';
-import { Run } from '../src/verydice/run.js';
-import { DIE_SIDES } from '../src/verydice/content.js';
+import { Run, dailySetup } from '../src/verydice/run.js';
+import { DIE_SIDES, DIFFICULTIES, targetFor } from '../src/verydice/content.js';
+import { Storage, isDifficultyUnlocked } from '../src/verydice/storage.js';
 
 const d = (value, type = 'd6', extra = {}) => ({ type, sides: DIE_SIDES[type], value, ...extra });
 const run0 = () => ({ charms: [], zones: [null, null, null], runes: {}, coins: 0, bag: [], round: { usedReroll: false } });
@@ -116,9 +117,90 @@ console.log('✓ Ablauf');
 }
 console.log('✓ Mods');
 
+// ── Spielstand ────────────────────────────────────────────────
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) }; };
+{
+  const store = new Storage(memory());
+  const run = new Run(7, 'jade', { difficulty: 'easy' });
+  run.startRound();
+  run.scoreHand(run.round.hand.map((x) => ({ ...x, value: 6 })));
+  run.openShop(); run.coins = 50;
+  run.buy(run.shop.offers[0]);
+  run.nextRound(); run.startRound(); run.useReroll();
+  store.saveRun(run, [{ uid: 1, held: true }]);
+  const { run: back, dice } = store.loadRun();
+  assert.deepEqual(back.toJSON(), run.toJSON());
+  assert.equal(dice[0].held, true);
+  assert.ok(back.bag.includes(back.round.hand[0]), 'Hand zeigt auf dieselben Würfel wie der Beutel');
+  // nach dem Laden geht es mit genau demselben Zufall weiter
+  for (const r of [run, back]) { r.scoreHand(r.round.hand.map((x) => ({ ...x, value: 1 }))); r.phase = 'won'; r.openShop(); }
+  assert.deepEqual(back.toJSON(), run.toJSON());
+  // Tages-Run hat einen eigenen Platz, Unlesbares wird verworfen statt abzustürzen
+  assert.equal(store.loadRun(true), null);
+  store.set('vd-save', '{"v":1,"run":{"style":"gibtsnicht"}}');
+  const warn = console.warn; console.warn = () => {};
+  assert.equal(store.loadRun(), null);
+  store.set('vd-save', 'kaputt');
+  assert.equal(store.loadRun(), null);
+  console.warn = warn;
+}
+console.log('✓ Spielstand');
+
+// ── Endlosmodus, Stufen, Tages-Run, Bestenliste ───────────────
+{
+  for (let t = 1; t <= 8; t++) for (let r = 0; r < 3; r++) assert.ok(targetFor(t, r) > 0);
+  for (let t = 8; t < 30; t++) assert.ok(targetFor(t + 1, 0) > targetFor(t, 0) * 1.5, `Tisch ${t + 1} wird schwerer`);
+  const win = (r) => { r.startRound(); r.round.score = r.target; r._win(); };
+  const run = new Run(3);
+  run.table = 8; run.roundIndex = 2;
+  win(run);
+  assert.equal(run.phase, 'victory');
+  assert.ok(run.startEndless());
+  run.openShop();
+  assert.equal(run.upcoming.table, 9);
+  run.nextRound();
+  assert.equal(run.table, 9); assert.equal(run.target, targetFor(9, 0));
+  win(run); assert.equal(run.phase, 'won');
+
+  const master = new Run(3, 'ivory', { difficulty: 'master' });
+  assert.equal(master.boss, null);
+  for (let t = 1; t <= 12; t++) {
+    master.table = t;
+    master.roundIndex = 1; const big = master.bossId;
+    master.roundIndex = 2; assert.ok(big && big !== master.bossId);
+  }
+
+  const a = Run.daily('2026-12-22'), b = Run.daily('2026-12-22');
+  assert.equal(a.charms.length, 1);
+  assert.deepEqual([a.style.id, a.charms, a.bossOrder], [b.style.id, b.charms, b.bossOrder]);
+  assert.notEqual(dailySetup('2026-12-22').seed, dailySetup('2026-12-23').seed);
+  // gleicher Laden, auch wenn unterschiedlich viele Würfe gebraucht wurden
+  a.startRound(); b.startRound(); a.drawHand(); a.drawHand();
+  for (const r of [a, b]) { r.phase = 'won'; r.openShop(); }
+  assert.deepEqual(a.shop.offers, b.shop.offers);
+
+  const store = new Storage(memory());
+  const mk = (rounds, total, daily = null) => { const r = new Run(1, 'ivory', { daily }); r.stats.rounds = rounds; r.stats.total = total; return r; };
+  assert.equal(store.record(mk(3, 900)).rank, 1);
+  const second = mk(3, 950);
+  assert.equal(store.record(second).rank, 1);
+  assert.equal(store.record(mk(2, 5000)).rank, 3);
+  second.stats.rounds = 1;
+  assert.equal(store.record(second).rank, 3, 'derselbe Run wird aktualisiert, nicht doppelt eingetragen');
+  assert.equal(store.records().runs.length, 3);
+  assert.ok(store.record(mk(4, 10, '2026-12-22')).isBest);
+  assert.ok(!store.record(mk(1, 10, '2026-12-22')).isBest);
+  assert.equal(store.records().daily.length, 1);
+
+  store.set('vd-progress', '{"bestTable":8,"wins":1}');
+  const p = store.loadProgress();
+  assert.ok(isDifficultyUnlocked('hard', p)); assert.ok(!isDifficultyUnlocked('master', p));
+}
+console.log('✓ Endlos, Stufen, Tages-Run, Bestenliste');
+
 // ── Bot spielt komplette Runs ─────────────────────────────────
-function botRun(seed, style = 'ivory') {
-  const run = new Run(seed, style);
+function botRun(seed, style = 'ivory', difficulty = 'normal', endless = false) {
+  const run = new Run(seed, style, { difficulty });
   const rnd = run.rand;
   // gemessene Trefferquote der gezinkten Seite je Stufe (siehe Regelwerk)
   const LOAD_HIT = [1 / 6, 0.248, 0.333, 0.369];
@@ -134,6 +216,7 @@ function botRun(seed, style = 'ivory') {
     };
   };
   for (;;) {
+    if (run.phase === 'victory' && endless) run.startEndless();
     if (run.phase === 'intro') run.startRound();
     if (run.phase === 'play') {
       let res = run.round.hand.map(roll);
@@ -172,7 +255,7 @@ function botRun(seed, style = 'ivory') {
       run.nextRound();
       continue;
     }
-    return { reached: run.table + run.roundIndex / 3, won: run.phase === 'victory' };
+    return { reached: run.table + run.roundIndex / 3, won: run.won };
   }
 }
 const N = 2000;
@@ -203,5 +286,13 @@ if (!process.env.NOSTYLES) {
   for (const st of ['ivory', 'jade', 'obsidian', 'brass', 'sapphire', 'ruby']) {
     const rs = Array.from({ length: 1000 }, (_, i) => botRun(5000 + i, st));
     console.log(`  ${st.padEnd(9)} ${((100 * rs.filter((r) => r.won).length) / 1000).toFixed(1)} %  Ø Tisch ${(rs.reduce((a, r) => a + r.reached, 0) / 1000).toFixed(2)}`);
+  }
+}
+{
+  console.log('\nBot je Stufe (1000 Runs): gewonnen');
+  for (const df of DIFFICULTIES) {
+    const rs = Array.from({ length: 1000 }, (_, i) => botRun(9000 + i, 'ivory', df.id, true));
+    const deep = rs.filter((r) => r.won).map((r) => Math.floor(r.reached)).sort((a, b) => a - b);
+    console.log(`  ${df.name.padEnd(8)} ${((100 * deep.length) / 1000).toFixed(1)} %  Endlos danach: Median Tisch ${deep[deep.length >> 1] ?? '–'}, höchstens ${deep.at(-1) ?? '–'}`);
   }
 }
